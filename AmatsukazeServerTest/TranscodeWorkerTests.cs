@@ -43,7 +43,7 @@ public class TranscodeWorkerTests
         string args = fixture.Server.MakeAmatsukazeArgs(
             ProcMode.FilterAdjust, profile, setting, "作業先", false,
             "入力.ts", "コピー元.ts", "出力.mkv", "出力.json", VideoStreamFormat.H264,
-            3088, ["logo.lgd"], true, "JL.txt", "JLS", "CE", "trim.avs", "div.txt", "再開先", "bat",
+            3088, ["logo.lgd"], true, "JL.txt", "JLS", "CE", "trim.avs", "div.txt", "再開先", null, "bat",
             "10", "20", 0);
 
         Assert.Contains(" --mode ts_analyze ", args);
@@ -75,5 +75,18 @@ public class TranscodeWorkerTests
     {
         Assert.Equal("output/program-cm.log",
             TranscodeWorker.GetOutputLogPath(ProcMode.CMCheck, "output/program", true, true));
+    }
+
+    [Theory]
+    [InlineData(ProcMode.Batch, @"C:\input\program.ts.resume.dat")]
+    [InlineData(ProcMode.AutoBatch, @"C:\input\program.ts.resume.dat")]
+    [InlineData(ProcMode.CMCheck, @"C:\input\program.ts.resume.dat")]
+    [InlineData(ProcMode.TrimAdjust, @"C:\input\program.ts.resume.dat")]
+    [InlineData(ProcMode.Test, null)]
+    public void GetResumeDatPath_ReturnsPathNextToSourceFileForSupportedModes(ProcMode mode, string? expectedPath)
+    {
+        var item = new QueueItem { Mode = mode, SrcPath = @"C:\input\program.ts" };
+
+        Assert.Equal(expectedPath, TranscodeWorker.GetResumeDatPath(item));
     }
 }

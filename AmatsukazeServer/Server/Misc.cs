@@ -966,6 +966,7 @@ namespace Amatsukaze.Server
             if (tsext != null)
             {
                 yield return tsext;
+                yield return tsext + ".resume.dat";
             }
             if (withEDCB)
             {
