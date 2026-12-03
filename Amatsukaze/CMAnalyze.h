@@ -131,10 +131,6 @@ private:
 
     void joinLogoScp(int videoFileIndex, int serviceId);
 
-    void readTrimAVS(int videoFileIndex, int numFrames);
-
-    void readTrimAVS(std::string str, int numFrames);
-
     void readDiv(int videoFileIndex, int numFrames);
 
     bool logoOffInJL(const int videoFileIndex) const;
@@ -160,7 +156,7 @@ private:
     struct JlsElement {
         int frameStart;
         int frameEnd;
-        int seconds;
+        int64_t seconds;
         std::string comment;
         bool isCut;
         bool isCM;

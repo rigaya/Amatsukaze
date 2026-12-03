@@ -12,9 +12,12 @@
 #include <chrono>
 #include <cmath>
 #include <iomanip>
+#include <limits>
+#include <stdexcept>
 #include <sstream>
 #include <thread>
 #include "CMAnalyze.h"
+#include "AmatsukazeTestImpl.h"
 #include "AMTSource.h"
 #include "LogoDecodeThreadPolicy.h"
 
@@ -27,6 +30,46 @@ DECODER_TYPE GetLogoAnalysisDecoderType(const DecoderSetting& decoderSetting, co
     case VS_H265:  return decoderSetting.hevc;
     default:       return DECODER_DEFAULT;
     }
+}
+
+std::vector<int> ParseTrimAVS(const std::string& str) {
+    static const std::regex trim(R"(trim\s*\(\s*(\d+)\s*,\s*(\d+)\s*\))", std::regex::icase);
+    std::vector<int> trims;
+    const std::sregex_iterator end;
+    for (auto it = std::sregex_iterator(str.begin(), str.end(), trim); it != end; ++it) {
+        const int start = std::stoi((*it)[1].str());
+        const int last = std::stoi((*it)[2].str());
+        if (last == std::numeric_limits<int>::max()) {
+            throw std::out_of_range("Trimの終了フレームが範囲外です");
+        }
+        trims.push_back(start);
+        trims.push_back(last + 1);
+    }
+    return trims;
+}
+
+std::vector<int> ReadGeneratedTrimAVS(const tstring& path, int numFrames) {
+    File file(path, _T("r"));
+    std::string line;
+    // 空行は全カットを表せる。解析の成立はJLS詳細ファイルでも別に確認する。
+    if (!file.getline(line)) {
+        THROWF(FormatException, "join_logo_scp.exeの出力AVSファイルが不正です: %s", path.c_str());
+    }
+
+    std::vector<int> trims;
+    try {
+        trims = ParseTrimAVS(line);
+    } catch (const std::out_of_range&) {
+        THROWF(FormatException, "join_logo_scp.exeの出力AVSファイルのフレーム番号が範囲外です: %s", path.c_str());
+    }
+    int previousEnd = 0;
+    for (size_t i = 0; i < trims.size(); i += 2) {
+        if (trims[i] < previousEnd || trims[i] >= trims[i + 1] || trims[i + 1] > numFrames) {
+            THROWF(FormatException, "join_logo_scp.exeの出力AVSファイルの区間が不正です: %s", path.c_str());
+        }
+        previousEnd = trims[i + 1];
+    }
+    return trims;
 }
 
 }
@@ -157,7 +200,7 @@ void CMAnalyze::analyzeChapterCM(const int serviceId, const int videoFileIndex, 
     PrintFileAll(setting_.getTmpJlsPath(videoFileIndex));
 
     // AVSファイルからCM区間を読む
-    readTrimAVS(videoFileIndex, numFrames);
+    trims = ReadGeneratedTrimAVS(setting_.getTmpTrimAVSPath(videoFileIndex), numFrames);
     ctx.infoF(_T("trimAVS読み込み完了"));
 
     // シーンチェンジ
@@ -268,7 +311,7 @@ void CMAnalyze::inputTrimAVS(int numFrames, const tstring& trimavsPath) {
     if (!file.getline(str)) {
         THROW(FormatException, "TrimAVSファイルが読めません");
     }
-    readTrimAVS(str, numFrames);
+    trims = ParseTrimAVS(str);
 
     // cmzonesに反映
     makeCMZones(numFrames);
@@ -792,28 +835,6 @@ void CMAnalyze::joinLogoScp(int videoFileIndex, int serviceId) {
     }
 }
 
-void CMAnalyze::readTrimAVS(int videoFileIndex, int numFrames) {
-    File file(setting_.getTmpTrimAVSPath(videoFileIndex), _T("r"));
-    std::string str;
-    if (!file.getline(str)) {
-        THROW(FormatException, "join_logo_scp.exeの出力AVSファイルが読めません");
-    }
-    readTrimAVS(str, numFrames);
-}
-
-void CMAnalyze::readTrimAVS(std::string str, int numFrames) {
-    std::transform(str.begin(), str.end(), str.begin(), ::tolower);
-    std::regex re("trim\\s*\\(\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\)");
-    std::sregex_iterator iter(str.begin(), str.end(), re);
-    std::sregex_iterator end;
-
-    trims.clear();
-    for (; iter != end; iter++) {
-        trims.push_back(std::stoi((*iter)[1].str()));
-        trims.push_back(std::stoi((*iter)[2].str()) + 1);
-    }
-}
-
 void CMAnalyze::readDiv(int videoFileIndex, int numFrames) {
     File file(setting_.getTmpDivPath(videoFileIndex), _T("r"));
     std::string str;
@@ -917,7 +938,39 @@ MakeChapter::MakeChapter(AMTContext& ctx,
     : AMTObject(ctx)
     , setting(setting)
     , reformInfo(reformInfo) {
-    makeBase(trims, readJls(setting.getTmpJlsPath(videoFileIndex)));
+    const auto path = setting.getTmpJlsPath(videoFileIndex);
+    auto elements = readJls(path);
+    if (elements.empty()) {
+        THROWF(FormatException, "join_logo_scp.exeの詳細ファイルに有効なチャプター区間がありません: %s", path.c_str());
+    }
+    makeBase(trims, std::move(elements));
+}
+
+extern "C" AMATSUKAZE_API int CheckGeneratedCmOutputForTest(
+    const tchar* workDir, int numFrames) {
+    try {
+        AMTContext ctx;
+        Config config{};
+        config.resumeDir = workDir;
+        config.encoderFilter = ENCODER_INVALID;
+        config.noRemoveTmp = true;
+        ConfigWrapper setting(ctx, config);
+        setting.CreateTempDir();
+
+        const auto trims = ReadGeneratedTrimAVS(setting.getTmpTrimAVSPath(0), numFrames);
+        std::vector<FileVideoFrameInfo> video;
+        std::vector<FileAudioFrameInfo> audio;
+        std::vector<CaptionItem> caption;
+        std::vector<StreamEvent> events;
+        std::vector<TimeInfo> times;
+        StreamReformInfo reformInfo(ctx, 1, video, audio, caption, events, times);
+        MakeChapter chapter(ctx, setting, reformInfo, 0, trims);
+        return 0;
+    } catch (const FormatException&) {
+        return 1;
+    } catch (...) {
+        return -1;
+    }
 }
 
 void MakeChapter::exec(EncodeFileKey key) {
@@ -929,29 +982,27 @@ void MakeChapter::exec(EncodeFileKey key) {
 
 std::vector<MakeChapter::JlsElement> MakeChapter::readJls(const tstring& jlspath) {
     File file(jlspath, _T("r"));
-    std::regex re("^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+([-\\d]+)\\s+(\\d+).*:(\\S+)");
-    std::regex reOld("^\\s*(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+([-\\d]+)\\s+(\\d+)");
-    std::string str;
+    // 旧形式と注記に従来どおり対応し、チャプターと認識された行だけ検証する。
+    static const std::regex row(R"(^\s*(\d+)\s+(-?\d+)\s+(\d+)\s+[-\d]+\s+\d+.*:(\S+))");
+    static const std::regex oldRow(R"(^\s*(\d+)\s+(-?\d+)\s+(\d+)\s+[-\d]+\s+\d+)");
     std::vector<JlsElement> elements;
-    while (file.getline(str)) {
-        std::smatch m;
-        if (std::regex_search(str, m, re)) {
-            JlsElement elem = {
-                std::stoi(m[1].str()),
-                std::stoi(m[2].str()) + 1,
-                std::stoi(m[3].str()),
-                m[6].str()
-            };
-            elements.push_back(elem);
-        } else if (std::regex_search(str, m, reOld)) {
-            JlsElement elem = {
-                std::stoi(m[1].str()),
-                std::stoi(m[2].str()) + 1,
-                std::stoi(m[3].str()),
-                ""
-            };
-            elements.push_back(elem);
+    std::string line;
+    while (file.getline(line)) {
+        std::smatch match;
+        const bool hasComment = std::regex_search(line, match, row);
+        if (!hasComment && !std::regex_search(line, match, oldRow)) continue;
+        int start = 0, last = 0, seconds = 0;
+        try {
+            start = std::stoi(match[1].str());
+            last = std::stoi(match[2].str());
+            seconds = std::stoi(match[3].str());
+        } catch (const std::out_of_range&) {
+            THROWF(FormatException, "join_logo_scp.exeの詳細ファイルの数値が範囲外です: %s", jlspath.c_str());
         }
+        if (last == std::numeric_limits<int>::max() || start > last) {
+            THROWF(FormatException, "join_logo_scp.exeの詳細ファイルのチャプター区間が不正です: %s", jlspath.c_str());
+        }
+        elements.push_back({ start, last + 1, seconds, hasComment ? match[4].str() : "" });
     }
     return elements;
 }
@@ -966,7 +1017,8 @@ void MakeChapter::makeBase(std::vector<int> trims, std::vector<JlsElement> eleme
     // isCut, isCMフラグを生成
     for (int i = 0; i < (int)elements.size(); i++) {
         auto& e = elements[i];
-        int trimIdx = (int)(std::lower_bound(trims.begin(), trims.end(), (e.frameStart + e.frameEnd) / 2) - trims.begin());
+        const int midpoint = e.frameStart + (e.frameEnd - e.frameStart) / 2;
+        int trimIdx = (int)(std::lower_bound(trims.begin(), trims.end(), midpoint) - trims.begin());
         e.isCut = !(trimIdx % 2);
         e.isCM = (e.comment == "CM");
         e.isOld = (e.comment.size() == 0);

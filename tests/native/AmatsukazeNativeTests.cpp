@@ -2434,6 +2434,56 @@ private:
     bool created_ = false;
 };
 
+bool TestGeneratedCmOutput(tstring& diagnostic) {
+    ScopedTempDirectory directory;
+    if (!Expect(directory.ok(), _T("CM解析試験用のディレクトリを作成できませんでした"), diagnostic)) return false;
+
+    constexpr const char* details = "     0     29    1  -1    0 :Nologo\n"
+        "    30     59    1   0    0 :CM\n"
+        "    61     99    1   1    1 :Nologo\n";
+    const struct {
+        const char* trim;
+        const char* details;
+        int expected;
+        const TCHAR* label;
+    } cases[] = {
+        { "Trim(0,29) ++ Trim(61,99)\r\n", details, 0, _T("正常なTrimとチャプター") },
+        { "\r\n", details, 0, _T("全カットを表す空行と有効なチャプター") },
+        { "Trim(0,99)\n", "0 99 3 0 0\n", 0, _T("コメントなしの旧形式") },
+        { "\r\n", "     0     -1    0  -1    0 :Nologo\n", 1, _T("映像0フレームに相当する出力") },
+        { "Trim(0,99)\n", "\n", 1, _T("チャプター0件") },
+        { "", details, 1, _T("長さ0のTrimファイル") },
+        { "Trim(0,29) + trim(61,99) # 注記\nTrim(100,199)\n", details, 0, _T("Trimの別区切りと追加行") },
+        { "Trim(0,99)\n", "# JLSの注記\n0 99 3 0 0 :L 追加情報\n# 終了\n", 0, _T("注記と後続情報があるチャプター") },
+        { "Trim(0,99)\n", "61 99 1 1 1 :Nologo\n0 69 2 -1 0 :CM\n", 0, _T("行の順序と重なりを許容するチャプター") },
+        { "Trim(0,99)\n", "# JLSの注記のみ\n", 1, _T("注記しかないチャプター") },
+        { "Trim(10,9)\n", details, 1, _T("逆順のTrim区間") },
+        { "Trim(0,100)\n", details, 1, _T("フレーム範囲を超えるTrim") },
+        { "Trim(0,29) ++ Trim(29,59)\n", details, 1, _T("重複するTrim区間") },
+        { "Trim(0,2147483647)\n", details, 1, _T("整数範囲を超えるTrim終端") },
+        { "Trim(0,99)\n", "0 29 1 0 0 :CM\n30 -1 0 -1 0 :Nologo\n", 1, _T("有効な詳細行に続く不正な詳細行") },
+        { "Trim(0,99)\n", "10 9 0 0 0 :Nologo\n", 1, _T("逆順のチャプター区間") },
+        { "Trim(0,99)\n", "0 2147483647 1 0 0\n", 1, _T("整数範囲を超えるチャプター終端") },
+    };
+    const std::filesystem::path path(directory.path());
+    const auto write = [](const std::filesystem::path& name, const char* content) {
+        std::ofstream file(name, std::ios::binary);
+        file << content;
+        file.close();
+        return file.good();
+    };
+    for (const auto& testCase : cases) {
+        if (!Expect(write(path / "trim0.avs", testCase.trim) && write(path / "jls0.txt", testCase.details),
+                _T("CM解析試験用のファイルを書き込めませんでした"), diagnostic)) return false;
+        const int actual = CheckGeneratedCmOutputForTest(directory.path().c_str(), 100);
+        if (actual != testCase.expected) {
+            diagnostic = strsprintf(_T("%s: 期待値%d、実際%d"), testCase.label, testCase.expected, actual);
+            return false;
+        }
+    }
+    return true;
+}
+
 class ScopedExecutablePath {
 public:
     ScopedExecutablePath() {
@@ -4510,6 +4560,7 @@ constexpr TestCase TEST_CASES[] = {
     { _T("command_line_executable_search"), TestCommandLineExecutableSearch },
     { _T("nicojk_source"), TestNicoJKSource },
     { _T("nicojk_log_script_argument"), TestNicoJKLogScriptArgument },
+    { _T("generated_cm_output"), TestGeneratedCmOutput },
     { _T("cm_cut_offset"), TestCMCutOffset },
     { _T("cm_cut_offset_command_line"), TestCMCutOffsetCommandLine },
     { _T("wave_header"), TestWaveHeader },

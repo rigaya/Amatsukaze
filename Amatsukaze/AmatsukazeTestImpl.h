@@ -39,6 +39,10 @@ extern "C" AMATSUKAZE_API int WritePsStreamForTest(const PsWriterInputForTest* i
 // 子プロセスの出力回収が明示的な起動より先に始まらないことを検証する。
 extern "C" AMATSUKAZE_API int TestSubProcessStartOrder(const tchar* childCommand);
 
+// 自動CM解析のTrimと詳細ファイルを読み、成功0、FormatExceptionで拒否1、その他-1を返す。
+extern "C" AMATSUKAZE_API int CheckGeneratedCmOutputForTest(
+    const tchar* workDir, int numFrames);
+
 namespace test {
 
 int PrintCRCTable(AMTContext& ctx, const ConfigWrapper& setting);
