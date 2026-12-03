@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Pipes;
 using Amatsukaze.Server.Update;
 using Xunit;
 
@@ -109,6 +110,8 @@ public sealed class SelfUpdaterScriptGeneratorTests
         var script = File.ReadAllText(generated.ScriptPath);
 
         Assert.DoesNotContain("\n", script.Replace("\r\n", string.Empty));
+        Assert.StartsWith("@echo off\r\nchcp 65001", script);
+        Assert.Equal((byte)'@', bytes[0]);
         Assert.Contains("ROBOCOPY_SUCCESS_MAX=7", script);
         Assert.Contains("ROBOCOPY_FAILURE_MIN=8", script);
         Assert.Contains("if not exist \"%RESTART_EXE%\"", script);
@@ -133,14 +136,184 @@ public sealed class SelfUpdaterScriptGeneratorTests
         var fallback = os == UpdateOSKind.Windows
             ? "$_.ProcessName -in" : "pgrep -f";
         var pidCheck = os == UpdateOSKind.Windows
-            ? "$_.Id -eq %SERVER_PID%" : "kill -0 \"$SERVER_PID\"";
+            ? "$_.Id -eq $serverPid -and $path -eq $env:RESTART_EXE"
+            : "kill -0 \"$SERVER_PID\"";
         Assert.Contains(fallback, defaultScript);
         Assert.Contains(pidCheck, defaultScript);
+        if (windows) Assert.Contains("[IO.Path]::GetDirectoryName($path).TrimEnd([char]92) -in $installDirs", defaultScript);
 
         generated = fixture.Generate(os);
         var isolatedScript = File.ReadAllText(generated.ScriptPath);
         Assert.DoesNotContain(fallback, isolatedScript);
         Assert.Contains(pidCheck, isolatedScript);
+    }
+
+    [WindowsFact]
+    public async Task Windowsは日本語パスと読み取り専用ファイルを配置し別導入を待たない()
+    {
+        using var fixture = new UpdaterFixture("日本語 & 更新 (空白)");
+        fixture.CreateWindowsStaging();
+        const string dll = "exe_files/msvcp140.dll";
+        const string script = "JL/JL_ATX(ファイル分割).txt";
+        fixture.Write(dll, "old-runtime");
+        fixture.Write(script, "old-jls");
+        fixture.WriteStaging(dll, "new-runtime");
+        fixture.WriteStaging(script, "new-jls");
+        fixture.WriteStaging("JL/user/新規 & 規則.txt", "new-rule");
+        File.SetAttributes(fixture.InstalledPath(dll), FileAttributes.ReadOnly | FileAttributes.Archive);
+
+        var separate = Path.Combine(fixture.AppRoot, "別導入", "exe_files");
+        Directory.CreateDirectory(separate);
+        var pipeName = "amatsukaze-restart-" + Guid.NewGuid().ToString("N");
+        using var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut);
+        var restartProbe = Path.Combine(fixture.Root, "再起動の引数.ps1");
+        File.WriteAllText(restartProbe, """
+            param([string]$pipeName, [string]$value, [string]$suffix, [string]$resultPath)
+            $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $pipeName, [IO.Pipes.PipeDirection]::InOut)
+            $pipe.Connect()
+            $writer = [IO.StreamWriter]::new($pipe, [Text.UTF8Encoding]::new($false), 1024, $true)
+            $writer.AutoFlush = $true
+            $writer.WriteLine($PID)
+            try {
+                $writer.WriteLine($value)
+                $writer.WriteLine($suffix)
+                $writer.WriteLine(([IO.File]::ReadAllLines($resultPath) -match '^status=')[0])
+            } finally {
+                $reader = [IO.StreamReader]::new($pipe)
+                $null = $reader.ReadLine()
+                $pipe.Dispose()
+            }
+            """);
+        var restartExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        const string value = "日本語 & (空白) %root%!\\";
+        const string suffix = "C:\\別のパス\\";
+        var resultPath = Path.Combine(fixture.AppRoot, ".amatsukaze_update", "result.txt");
+        var restart = new RestartCommandLine(restartExe,
+            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", restartProbe, pipeName, value, suffix, resultPath]);
+        var externalCli = Path.Combine(separate, "AmatsukazeCLI.exe");
+        File.Copy(SystemCmd, externalCli);
+        using var independent = Process.Start(new ProcessStartInfo
+        {
+            FileName = externalCli,
+            Arguments = "/d /s /c \"echo ready&set /p done=\"",
+            WorkingDirectory = separate,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardInput = true,
+            StandardOutputEncoding = System.Text.Encoding.ASCII,
+        })!;
+
+        try
+        {
+            Assert.Equal("ready", await independent.StandardOutput.ReadLineAsync());
+            Assert.Equal("AmatsukazeCLI", independent.ProcessName, ignoreCase: true);
+            var generated = fixture.GenerateWindows(new SelfUpdaterScriptOptions(), restart);
+            using var updater = SelfUpdaterLauncher.Start(generated.ScriptPath, UpdateOSKind.Windows);
+            await updater.WaitForExitAsync();
+
+            AssertWindowsExitCode(0, updater, generated);
+            await pipe.WaitForConnectionAsync();
+            using (var reader = new StreamReader(pipe, System.Text.Encoding.UTF8, leaveOpen: true))
+            using (var child = Process.GetProcessById(int.Parse((await reader.ReadLineAsync())!,
+                System.Globalization.CultureInfo.InvariantCulture)))
+            {
+                try
+                {
+                    Assert.Equal(value, await reader.ReadLineAsync());
+                    Assert.Equal(suffix, await reader.ReadLineAsync());
+                    Assert.Equal("status=success", await reader.ReadLineAsync());
+                }
+                finally
+                {
+                    using var writer = new StreamWriter(pipe, new System.Text.UTF8Encoding(false), leaveOpen: true)
+                    {
+                        AutoFlush = true,
+                    };
+                    await writer.WriteLineAsync("終了");
+                    await child.WaitForExitAsync();
+                }
+                Assert.Equal(0, child.ExitCode);
+            }
+            Assert.False(independent.HasExited);
+            Assert.Equal("new-runtime", fixture.Read(dll));
+            Assert.Equal("new-jls", fixture.Read(script));
+            Assert.Equal("new-rule", fixture.Read("JL/user/新規 & 規則.txt"));
+            Assert.Equal("new-index", fixture.Read("exe_files/wwwroot/index.html"));
+            Assert.Contains("status=success", File.ReadAllText(generated.ResultPath));
+            Assert.Contains(fixture.AppRoot, File.ReadAllText(generated.ResultPath));
+            Assert.True(File.Exists(generated.ReadyPath));
+            var log = File.ReadAllText(generated.LogPath);
+            Assert.Contains("ready=" + generated.ReadyPath, log);
+            Assert.Contains("process=" + restartExe, log);
+            Assert.False(Directory.Exists(fixture.Staging));
+            Assert.False(Directory.Exists(generated.BackupDirectory));
+        }
+        finally
+        {
+            independent.StandardInput.Close();
+            await independent.WaitForExitAsync();
+        }
+    }
+
+    [WindowsTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Windowsの配置失敗で内容と読み取り専用属性を復元する(bool replaceWwwroot)
+    {
+        using var fixture = new UpdaterFixture("日本語 & 復旧");
+        const string dll = "exe_files/msvcp140.dll";
+        const string script = "JL/JL_ATX(ファイル分割).txt";
+        fixture.Write(dll, "old-runtime");
+        fixture.Write(script, "old-jls");
+        fixture.Write("exe_files/wwwroot/index.html", "old-index");
+        fixture.Write("exe_files/wwwroot/_framework/old.wasm", "old-application");
+        if (replaceWwwroot) fixture.WriteStaging("exe_files/wwwroot/index.html", "new-index");
+        fixture.WriteStaging(dll, "new-runtime");
+        fixture.WriteStaging(script, "new-jls");
+        fixture.WriteStaging("JL/user/新規 & 規則.txt", "new-rule");
+        var attributes = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System | FileAttributes.Archive;
+        File.SetAttributes(fixture.InstalledPath(dll), attributes);
+        var before = fixture.Snapshot();
+
+        var restart = new RestartCommandLine(Path.Combine(fixture.Root, "存在しない.exe"), []);
+        var generated = fixture.GenerateWindows(new SelfUpdaterScriptOptions(
+            FailAfterPlacedItems: replaceWwwroot ? 4 : 3, UseProcessNameFallback: false), restart);
+        using var updater = SelfUpdaterLauncher.Start(generated.ScriptPath, UpdateOSKind.Windows);
+        await updater.WaitForExitAsync();
+
+        AssertWindowsExitCode(3, updater, generated);
+        Assert.Contains("status=rolled_back", File.ReadAllText(generated.ResultPath));
+        Assert.Contains("error_code=PLACE_FAILED", File.ReadAllText(generated.ResultPath));
+        Assert.Equal(before, fixture.Snapshot());
+        Assert.Equal(attributes, File.GetAttributes(fixture.InstalledPath(dll)));
+        Assert.True(Directory.Exists(fixture.Staging));
+        Assert.True(Directory.Exists(generated.BackupDirectory));
+    }
+
+    [WindowsFact]
+    public async Task Windowsは再起動に失敗した場合に公開済みの結果を失敗へ更新する()
+    {
+        using var fixture = new UpdaterFixture("再起動先なし");
+        fixture.CreateWindowsStaging();
+        var restart = new RestartCommandLine(Path.Combine(fixture.Root, "存在しない.exe"), []);
+        var generated = fixture.GenerateWindows(new SelfUpdaterScriptOptions(), restart);
+        using var updater = SelfUpdaterLauncher.Start(generated.ScriptPath, UpdateOSKind.Windows);
+        await updater.WaitForExitAsync();
+
+        AssertWindowsExitCode(3, updater, generated);
+        Assert.Equal("new-tool", fixture.Read("exe_files/tool.exe"));
+        Assert.Contains("status=failed", File.ReadAllText(generated.ResultPath));
+        Assert.Contains("error_code=RESTART_FAILED", File.ReadAllText(generated.ResultPath));
+        Assert.Contains("code=RESTART_FAILED reason=not_found", File.ReadAllText(generated.LogPath));
+    }
+
+    private static string SystemCmd => Path.Combine(Environment.SystemDirectory, "cmd.exe");
+
+    private static void AssertWindowsExitCode(int expected, Process updater, GeneratedSelfUpdater generated)
+    {
+        var log = File.Exists(generated.LogPath) ? File.ReadAllText(generated.LogPath) : "(ログなし)";
+        Assert.True(expected == updater.ExitCode, $"exit={updater.ExitCode}, expected={expected}\n{log}");
     }
 
     [Fact]
@@ -298,6 +471,13 @@ public sealed class SelfUpdaterScriptGeneratorTests
                 os, GeneratedAt, (options ?? new SelfUpdaterScriptOptions()) with
                 { UseProcessNameFallback = false });
 
+        public GeneratedSelfUpdater GenerateWindows(SelfUpdaterScriptOptions options,
+            RestartCommandLine restart) =>
+            SelfUpdaterScriptGenerator.Generate(AppRoot, 0, Prepared with
+            {
+                RestartCommandLine = restart,
+            }, "1234abcd", UpdateOSKind.Windows, GeneratedAt, options);
+
         public string Snapshot() => string.Join("\n", Directory.EnumerateFiles(AppRoot, "*",
                 SearchOption.AllDirectories)
             .Where(path => !path.Contains(Path.DirectorySeparatorChar + ".amatsukaze_update" +
@@ -313,14 +493,17 @@ public sealed class SelfUpdaterScriptGeneratorTests
         public string Read(string relative) => File.ReadAllText(Path.Combine(AppRoot,
             relative.Replace('/', Path.DirectorySeparatorChar)));
 
-        private void Write(string relative, string content)
+        public string InstalledPath(string relative) =>
+            Path.Combine(AppRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+
+        public void Write(string relative, string content)
         {
-            var path = Path.Combine(AppRoot, relative.Replace('/', Path.DirectorySeparatorChar));
+            var path = InstalledPath(relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, content);
         }
 
-        private void WriteStaging(string relative, string content)
+        public void WriteStaging(string relative, string content)
         {
             var path = Path.Combine(Staging, relative.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -329,7 +512,15 @@ public sealed class SelfUpdaterScriptGeneratorTests
 
         public void Dispose()
         {
-            if (Directory.Exists(Root)) Directory.Delete(Root, true);
+            if (!Directory.Exists(Root)) return;
+            if (OperatingSystem.IsWindows())
+            {
+                foreach (var path in Directory.EnumerateFiles(Root, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(path, FileAttributes.Normal);
+                }
+            }
+            Directory.Delete(Root, true);
         }
     }
 }

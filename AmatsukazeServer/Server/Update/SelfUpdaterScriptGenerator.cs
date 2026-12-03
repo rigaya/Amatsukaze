@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 
 namespace Amatsukaze.Server.Update
 {
@@ -304,14 +305,19 @@ namespace Amatsukaze.Server.Update
             var builder = new StringBuilder();
             void L(string line = "") => builder.Append(line).Append("\r\n");
             L("@echo off");
+            // 最初の2行はASCIIだけにし、その後のUTF-8のパスとログを同じコードページで扱う。
+            L("chcp 65001 >nul || exit /b 1");
             L("rem Amatsukaze 本体更新用スクリプト。サーバーが起動できない場合は引数なしで手動実行できます。");
             L("setlocal EnableExtensions DisableDelayedExpansion");
             L("set \"SERVER_PID=" + serverPid.ToString(CultureInfo.InvariantCulture) + "\"");
             L("set \"STAGING=" + QuoteBatchValue(prepared.StagingDirectory) + "\"");
             L("set \"APP_ROOT=" + QuoteBatchValue(appRoot) + "\"");
             L("set \"RESTART_EXE=" + QuoteBatchValue(prepared.RestartCommandLine.ProcessPath) + "\"");
-            L("set \"RESTART_ARGS=" + string.Join(" ", prepared.RestartCommandLine.Arguments
-                .Select(QuoteBatchArgument)) + "\"");
+            // 引数の引用符と記号をcmdに解釈させず、再起動直前にPowerShell側で復元する。
+            var restartArgs = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                prepared.RestartCommandLine.Arguments));
+            L("set \"RESTART_ARGS_BASE64=" + restartArgs + "\"");
+            L("set \"RESTART_ARG_COUNT=0\"");
             L("set \"LOG_PATH=" + QuoteBatchValue(logPath) + "\"");
             L("set \"TXID=" + QuoteBatchValue(transactionId) + "\"");
             L("set \"WAIT_TIMEOUT_SECONDS=" + options.WaitTimeoutSeconds.ToString(CultureInfo.InvariantCulture) + "\"");
@@ -325,10 +331,10 @@ namespace Amatsukaze.Server.Update
             L("if not \"%~6\"==\"\" set \"TXID=%~6\"");
             L("if \"%~7\"==\"\" goto args_ready");
             L("shift&shift&shift&shift&shift&shift");
-            L("set \"RESTART_ARGS=\"");
             L(":collect_restart_args");
             L("if \"%~1\"==\"\" goto args_ready");
-            L("set \"RESTART_ARGS=%RESTART_ARGS% \"%~1\"\"");
+            L("set \"RESTART_ARG_%RESTART_ARG_COUNT%=%~1\"");
+            L("set /a RESTART_ARG_COUNT+=1");
             L("shift");
             L("goto collect_restart_args");
             L(":args_ready");
@@ -345,12 +351,14 @@ namespace Amatsukaze.Server.Update
             L("set \"STATUS=success\"");
             L("set \"ERROR_CODE=\"");
             L("set \"PLACED_ITEMS=0\"");
+            L("set \"WWWROOT_PLACED=0\"");
             L("for /f %%I in ('powershell -NoProfile -Command \"[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ',[Globalization.CultureInfo]::InvariantCulture)\"') do set \"STARTED=%%I\"");
             L("if not exist \"%WORK_ROOT%\" mkdir \"%WORK_ROOT%\"");
             L(">\"%LOG_PATH%\" rem updater log");
             L("rem サーバーへ起動完了を通知してから、対象プロセスがすべて終了するまで待ちます。");
             L(">\"%READY_PATH%\" echo %TXID%");
-            L("call :log S20_WAIT_EXIT OK ready=\"%READY_PATH%\"");
+            L("set \"LOG_DETAIL=ready=%READY_PATH%\"");
+            L("call :log S20_WAIT_EXIT OK");
             L("set \"ELAPSED=0\"");
             L(":wait_exit");
             L("call :server_running");
@@ -362,11 +370,11 @@ namespace Amatsukaze.Server.Update
             L(":wait_timeout");
             L("set \"STATUS=timeout\"");
             L("set \"ERROR_CODE=RESTART_TIMEOUT\"");
-            L("call :log S20_WAIT_EXIT NG code=RESTART_TIMEOUT timeout=%WAIT_TIMEOUT_SECONDS%s");
+            L("call :log S20_WAIT_EXIT NG \"code=RESTART_TIMEOUT timeout=%WAIT_TIMEOUT_SECONDS%s\"");
             L("call :write_result");
             L("exit /b 2");
             L(":wait_complete");
-            L("call :log S20_WAIT_EXIT OK pid=%SERVER_PID% elapsed=%ELAPSED%s");
+            L("call :log S20_WAIT_EXIT OK \"pid=%SERVER_PID% elapsed=%ELAPSED%s\"");
             L("rem 既存ファイルへ触る前に、必要な全バックアップを確定します。");
             L("if not exist \"%BACKUP_DIR%\" goto backup_directory_ready");
             L("rmdir /s /q \"%BACKUP_DIR%\"");
@@ -392,7 +400,8 @@ namespace Amatsukaze.Server.Update
                 L("call :remember_addition " + QuoteBatchArgument(ToBatchPath(relative)));
                 L("if errorlevel 1 goto backup_failed");
             }
-            L("call :log S21_BACKUP OK path=\"%BACKUP_DIR%\" files=" + plan.OverwriteFiles.Count.ToString(CultureInfo.InvariantCulture));
+            L("set \"LOG_DETAIL=path=%BACKUP_DIR% files=" + plan.OverwriteFiles.Count.ToString(CultureInfo.InvariantCulture) + "\"");
+            L("call :log S21_BACKUP OK");
             L("rem 許可リストから生成した明示的な配置計画だけを適用します。");
             if (plan.ReplaceDirectories.Count > 0)
             {
@@ -415,34 +424,40 @@ namespace Amatsukaze.Server.Update
             L("if errorlevel 1 goto workspace_cleanup_failed");
             L("rmdir /s /q \"%BACKUP_DIR%\"");
             L("if errorlevel 1 goto workspace_cleanup_failed");
-            L("call :log S22_PLACE OK items=%PLACED_ITEMS% staging=removed backup=removed");
-            L("call :log S23_ROLLBACK SKIP reason=placement_succeeded");
+            L("call :log S22_PLACE OK \"items=%PLACED_ITEMS% staging=removed backup=removed\"");
+            L("call :log S23_ROLLBACK SKIP \"reason=placement_succeeded\"");
             L("goto finish");
             L(":workspace_cleanup_failed");
             L("set \"STATUS=failed\"");
             L("set \"ERROR_CODE=WORKSPACE_CLEANUP_FAILED\"");
-            L("call :log S22_PLACE NG code=WORKSPACE_CLEANUP_FAILED");
-            L("call :log S23_ROLLBACK SKIP reason=placement_succeeded");
+            L("call :log S22_PLACE NG \"code=WORKSPACE_CLEANUP_FAILED\"");
+            L("call :log S23_ROLLBACK SKIP \"reason=placement_succeeded\"");
             L("goto finish");
             L(":wwwroot_residue");
             L("set \"STATUS=failed\"");
             L("set \"ERROR_CODE=WWWROOT_RESIDUE\"");
-            L("call :log S21_BACKUP NG code=WWWROOT_RESIDUE");
+            L("call :log S21_BACKUP NG \"code=WWWROOT_RESIDUE\"");
             L("goto finish");
             L(":backup_failed");
             L("set \"STATUS=failed\"");
             L("set \"ERROR_CODE=BACKUP_FAILED\"");
-            L("call :log S21_BACKUP NG code=BACKUP_FAILED");
+            L("call :log S21_BACKUP NG \"code=BACKUP_FAILED\"");
             L("goto finish");
             L(":place_failed");
-            L("call :log S22_PLACE NG code=PLACE_FAILED");
+            L("call :log S22_PLACE NG \"code=PLACE_FAILED\"");
             L("call :rollback_all");
-            L("if errorlevel 1 (set \"STATUS=failed\"&set \"ERROR_CODE=ROLLBACK_FAILED\"&call :log S23_ROLLBACK NG code=ROLLBACK_FAILED) else (set \"STATUS=rolled_back\"&set \"ERROR_CODE=PLACE_FAILED\"&call :log S23_ROLLBACK OK code=PLACE_FAILED)");
+            L("if errorlevel 1 (set \"STATUS=failed\"&set \"ERROR_CODE=ROLLBACK_FAILED\"&call :log S23_ROLLBACK NG \"code=ROLLBACK_FAILED\") else (set \"STATUS=rolled_back\"&set \"ERROR_CODE=PLACE_FAILED\"&call :log S23_ROLLBACK OK \"code=PLACE_FAILED\")");
             L(":finish");
-            L("rem ロールバックを含む配置結果を確定してから、記録済みコマンドで再起動します。");
-            L("call :restart_server");
-            L("if errorlevel 1 if \"%STATUS%\"==\"success\" (set \"STATUS=failed\"&set \"ERROR_CODE=RESTART_FAILED\")");
+            // 新サーバーが起動時に結果を取り込むため、起動前にログとresult.txtを確定する。
+            L("set \"LOG_DETAIL=process=%RESTART_EXE%\"");
+            L("call :log S24_RESTART START");
             L("call :write_result");
+            L("if errorlevel 1 exit /b 3");
+            L("call :restart_server");
+            L("if not errorlevel 1 goto exit_with_status");
+            L("if \"%STATUS%\"==\"success\" (set \"STATUS=failed\"&set \"ERROR_CODE=RESTART_FAILED\")");
+            L("call :write_result");
+            L(":exit_with_status");
             L("if \"%STATUS%\"==\"success\" exit /b 0");
             L("exit /b 3");
             AppendBatchFunctions(L, prepared.Version, plan, options);
@@ -453,27 +468,50 @@ namespace Amatsukaze.Server.Update
             UpdatePlan plan, SelfUpdaterScriptOptions options)
         {
             line(":log");
-            line(">>\"%LOG_PATH%\" echo [Update][%TXID%][main][%~1] %~2 %~3 %~4 %~5");
+            // call の区切り文字で code= などを分割しないよう、詳細は引用した1引数で渡す。
+            line("if not defined LOG_DETAIL set \"LOG_DETAIL=%~3\"");
+            // 展開をechoの構文解析より後へ回し、パスに含まれる記号を文字どおりに出力する。
+            line("setlocal EnableDelayedExpansion");
+            line(">>\"!LOG_PATH!\" echo [Update][!TXID!][main][%~1] %~2 !LOG_DETAIL!");
+            line("endlocal");
+            line("set \"LOG_DETAIL=\"");
             line("exit /b 0");
             line(":server_running");
-            var processCondition = "$_.Id -eq %SERVER_PID%";
+            // PIDの再利用や、同名の別インストールを更新待ちに巻き込まない。
+            var processCondition = "($_.Id -eq $serverPid -and $path -eq $env:RESTART_EXE)";
             if (options.UseProcessNameFallback)
             {
-                processCondition += " -or $_.ProcessName -in @('AmatsukazeServerCLI','AmatsukazeGUI','AmatsukazeCLI')";
+                processCondition += " -or ($_.ProcessName -in @('AmatsukazeServerCLI','AmatsukazeGUI','AmatsukazeCLI','AmatsukazeGenLogo')" +
+                    " -and [IO.Path]::GetDirectoryName($path).TrimEnd([char]92) -in $installDirs)";
             }
-            line("powershell -NoProfile -Command \"$p=Get-Process -ErrorAction SilentlyContinue; if ($p | Where-Object { " + processCondition + " }) { exit 0 } else { exit 1 }\"");
+            line("powershell -NoProfile -NonInteractive -Command \"$serverPid=[long]$env:SERVER_PID; " +
+                "$root=[IO.Path]::GetFullPath($env:APP_ROOT); " +
+                "$installDirs=@($root.TrimEnd([char]92), [IO.Path]::Combine($root, 'exe_files')); " +
+                "if (Get-Process -ErrorAction SilentlyContinue | Where-Object { $path=$_.Path; " +
+                "$path -and (" + processCondition + ") } | Select-Object -First 1) { exit 0 }; exit 1\"");
             line("exit /b %errorlevel%");
             line(":backup_file");
             line("if not exist \"%APP_ROOT%\\%~1\" exit /b 0");
             line("if exist \"%APP_ROOT%\\%~1\\NUL\" exit /b 1");
-            line("for %%D in (\"%BACKUP_DIR%\\%~1\") do if not exist \"%%~dpD\" mkdir \"%%~dpD\"");
-            line("copy /b /y \"%APP_ROOT%\\%~1\" \"%BACKUP_DIR%\\%~1\" >nul");
+            line("call :copy_with_attributes \"%APP_ROOT%\\%~1\" \"%BACKUP_DIR%\\%~1\"");
             line("exit /b %errorlevel%");
+            line(":copy_with_attributes");
+            line("if not exist \"%~1\" exit /b 1");
+            line("robocopy \"%~dp1.\" \"%~dp2.\" \"%~nx1\" /COPY:DAT /R:1 /W:1 >nul");
+            line("if errorlevel %ROBOCOPY_FAILURE_MIN% exit /b 1");
+            line("if not exist \"%~2\" exit /b 1");
+            line("exit /b 0");
             line(":remember_addition");
-            line("if not exist \"%APP_ROOT%\\%~1\" >>\"%CREATED_LIST%\" echo %~1");
+            line("if exist \"%APP_ROOT%\\%~1\" exit /b 0");
+            line(">>\"%CREATED_LIST%\" <nul set /p \"=%~1\"");
+            line(">>\"%CREATED_LIST%\" echo(");
             line("exit /b 0");
             line(":place_file");
             line("for %%D in (\"%APP_ROOT%\\%~1\") do if not exist \"%%~dpD\" mkdir \"%%~dpD\"");
+            // 隠し・システム属性の付いた読み取り専用ファイルも、復元用のバックアップを作ってから解除する。
+            line("if exist \"%APP_ROOT%\\%~1\" (");
+            line("  attrib -r -h -s \"%APP_ROOT%\\%~1\" >nul || exit /b 1");
+            line(")");
             line("copy /b /y \"%STAGING%\\%~1\" \"%APP_ROOT%\\%~1\" >nul || exit /b 1");
             line("set /a PLACED_ITEMS+=1");
             line("if %FAIL_AFTER_PLACED_ITEMS% GTR 0 if %PLACED_ITEMS% GEQ %FAIL_AFTER_PLACED_ITEMS% exit /b 1");
@@ -483,10 +521,10 @@ namespace Amatsukaze.Server.Update
             line("call :place_file %1");
             line("exit /b %errorlevel%");
             line(":restore_file");
-            line("if exist \"%APP_ROOT%\\%~1\" del /f /q \"%APP_ROOT%\\%~1\"");
+            line("if exist \"%APP_ROOT%\\%~1\" del /f /q /a \"%APP_ROOT%\\%~1\"");
+            line("if exist \"%APP_ROOT%\\%~1\" exit /b 1");
             line("if not exist \"%BACKUP_DIR%\\%~1\" exit /b 0");
-            line("for %%D in (\"%APP_ROOT%\\%~1\") do if not exist \"%%~dpD\" mkdir \"%%~dpD\"");
-            line("copy /b /y \"%BACKUP_DIR%\\%~1\" \"%APP_ROOT%\\%~1\" >nul");
+            line("call :copy_with_attributes \"%BACKUP_DIR%\\%~1\" \"%APP_ROOT%\\%~1\"");
             line("exit /b %errorlevel%");
             line(":backup_wwwroot");
             line("if not exist \"%APP_ROOT%\\exe_files\\wwwroot\" exit /b 0");
@@ -506,36 +544,49 @@ namespace Amatsukaze.Server.Update
             line("move /y \"%APP_ROOT%\\exe_files\\wwwroot\" \"%WWWROOT_OLD%\" >nul || exit /b 1");
             line(":place_wwwroot_new");
             line("move /y \"%WWWROOT_NEW%\" \"%APP_ROOT%\\exe_files\\wwwroot\" >nul || exit /b 1");
+            line("set \"WWWROOT_PLACED=1\"");
             line("set /a PLACED_ITEMS+=1");
             line("if %FAIL_AFTER_PLACED_ITEMS% GTR 0 if %PLACED_ITEMS% GEQ %FAIL_AFTER_PLACED_ITEMS% exit /b 1");
             line("exit /b 0");
             line(":rollback_all");
             line("set \"ROLLBACK_FAILED=0\"");
-            line("if exist \"%APP_ROOT%\\exe_files\\wwwroot\" rmdir /s /q \"%APP_ROOT%\\exe_files\\wwwroot\"");
-            line("if exist \"%WWWROOT_OLD%\" goto rollback_wwwroot_old");
-            line("if not exist \"%BACKUP_DIR%\\exe_files\\wwwroot\" goto rollback_wwwroot_done");
-            line("robocopy \"%BACKUP_DIR%\\exe_files\\wwwroot\" \"%APP_ROOT%\\exe_files\\wwwroot\" /MIR /R:1 /W:1 >nul");
-            line("if errorlevel %ROBOCOPY_FAILURE_MIN% set \"ROLLBACK_FAILED=1\"");
-            line("goto rollback_wwwroot_done");
-            line(":rollback_wwwroot_old");
-            line("move /y \"%WWWROOT_OLD%\" \"%APP_ROOT%\\exe_files\\wwwroot\" >nul || set \"ROLLBACK_FAILED=1\"");
-            line(":rollback_wwwroot_done");
+            if (plan.ReplaceDirectories.Count > 0)
+            {
+                line("if \"%WWWROOT_PLACED%\"==\"1\" (");
+                line("  rmdir /s /q \"%APP_ROOT%\\exe_files\\wwwroot\"");
+                line("  if exist \"%APP_ROOT%\\exe_files\\wwwroot\" set \"ROLLBACK_FAILED=1\"");
+                line(")");
+                line("if exist \"%WWWROOT_OLD%\" (");
+                line("  move /y \"%WWWROOT_OLD%\" \"%APP_ROOT%\\exe_files\\wwwroot\" >nul || set \"ROLLBACK_FAILED=1\"");
+                line(")");
+            }
             foreach (var relative in plan.OverwriteFiles)
             {
                 var path = QuoteBatchValue(relative.Replace('/', '\\'));
                 line("call :restore_file \"" + path + "\"");
                 line("if errorlevel 1 set \"ROLLBACK_FAILED=1\"");
             }
-            line("if exist \"%CREATED_LIST%\" for /f \"usebackq delims=\" %%P in (\"%CREATED_LIST%\") do if exist \"%APP_ROOT%\\%%P\" del /f /q \"%APP_ROOT%\\%%P\"");
+            line("if exist \"%CREATED_LIST%\" for /f \"usebackq delims=\" %%P in (\"%CREATED_LIST%\") do (");
+            line("  if exist \"%APP_ROOT%\\%%P\" del /f /q /a \"%APP_ROOT%\\%%P\"");
+            line("  if exist \"%APP_ROOT%\\%%P\" set \"ROLLBACK_FAILED=1\"");
+            line(")");
             line("if \"%ROLLBACK_FAILED%\"==\"1\" exit /b 1");
             line("exit /b 0");
             line(":restart_server");
-            line("if \"%RESTART_EXE%\"==\"\" (call :log S24_RESTART NG code=RESTART_COMMAND_MISSING&exit /b 1)");
-            line("rem start は子 PID を返さないため、Windows では実行ファイルの存在と start の終了コードを確認します。");
-            line("if not exist \"%RESTART_EXE%\" (call :log S24_RESTART NG code=RESTART_FAILED reason=not_found&exit /b 1)");
-            line("start \"\" \"%RESTART_EXE%\" %RESTART_ARGS%");
-            line("if errorlevel 1 (call :log S24_RESTART NG code=RESTART_FAILED&exit /b 1)");
-            line("call :log S24_RESTART OK process=\"%RESTART_EXE%\"");
+            line("if \"%RESTART_EXE%\"==\"\" (call :log S24_RESTART NG \"code=RESTART_COMMAND_MISSING\"&exit /b 1)");
+            line("if not exist \"%RESTART_EXE%\" (call :log S24_RESTART NG \"code=RESTART_FAILED reason=not_found\"&exit /b 1)");
+            // Windows PowerShellのProcessStartInfo向けに、引用符の直前と末尾のバックスラッシュを処理する。
+            line("powershell -NoProfile -NonInteractive -Command \"$ErrorActionPreference='Stop'; " +
+                "$count=[int]$env:RESTART_ARG_COUNT; " +
+                "$items=if ($count -gt 0) { for ($i=0; $i -lt $count; $i++) { [Environment]::GetEnvironmentVariable('RESTART_ARG_'+$i) } } " +
+                "else { ConvertFrom-Json -InputObject ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:RESTART_ARGS_BASE64))) }; " +
+                "$arguments=foreach ($item in $items) { [string][char]34 + [regex]::Replace([string]$item, '(\\\\*)(\\x22|$)', " +
+                "{ param($match) ($match.Groups[1].Value * 2) + $(if ($match.Groups[2].Value) { [string][char]92 + [char]34 }) }) + [char]34 }; " +
+                "$start=New-Object Diagnostics.ProcessStartInfo; $start.FileName=$env:RESTART_EXE; $start.Arguments=$arguments -join ' '; " +
+                "$start.WorkingDirectory=$env:APP_ROOT; $start.UseShellExecute=$false; $start.CreateNoWindow=$true; " +
+                "$process=[Diagnostics.Process]::Start($start); $process.Dispose()\"");
+            line("if errorlevel 1 (call :log S24_RESTART NG \"code=RESTART_FAILED\"&exit /b 1)");
+            // 起動に成功した場合は新サーバーが取り込むログや結果へ再度書き込まない。
             line("exit /b 0");
             line(":write_result");
             line("for /f %%I in ('powershell -NoProfile -Command \"[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ',[Globalization.CultureInfo]::InvariantCulture)\"') do set \"FINISHED=%%I\"");
@@ -547,8 +598,8 @@ namespace Amatsukaze.Server.Update
             line(">>\"%RESULT_PATH%.tmp\" echo error_code=%ERROR_CODE%");
             line(">>\"%RESULT_PATH%.tmp\" <nul set /p \"=log=%LOG_PATH%\"");
             line(">>\"%RESULT_PATH%.tmp\" echo(");
-            line("move /y \"%RESULT_PATH%.tmp\" \"%RESULT_PATH%\" >nul");
-            line("if \"%STATUS%\"==\"success\" (call :log S29_RESULT OK status=%STATUS% error_code=none) else (call :log S29_RESULT NG status=%STATUS% error_code=%ERROR_CODE%)");
+            line("move /y \"%RESULT_PATH%.tmp\" \"%RESULT_PATH%\" >nul || exit /b 1");
+            line("if \"%STATUS%\"==\"success\" (call :log S29_RESULT OK \"status=%STATUS% error_code=none\") else (call :log S29_RESULT NG \"status=%STATUS% error_code=%ERROR_CODE%\")");
             line("exit /b 0");
         }
 

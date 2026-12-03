@@ -70,12 +70,10 @@ namespace Amatsukaze.Server.Update
             };
             if (os == UpdateOSKind.Windows)
             {
-                start.FileName = launcherOverride ?? "cmd.exe";
-                start.ArgumentList.Add("/d");
-                start.ArgumentList.Add("/s");
-                start.ArgumentList.Add("/c");
-                // サーバーの標準ハンドルを継承させず、updater 自身のログだけを残す。
-                start.ArgumentList.Add("call \"" + scriptPath + "\" >NUL 2>&1");
+                start.FileName = launcherOverride ?? Path.Combine(Environment.SystemDirectory, "cmd.exe");
+                // cmd の /s /c は外側の引用符を除去する。ArgumentList の引用符エスケープは使わない。
+                start.Environment["AMT_SELF_UPDATER_SCRIPT"] = Path.GetFullPath(scriptPath);
+                start.Arguments = "/d /v:off /s /c \"\"%AMT_SELF_UPDATER_SCRIPT%\" >NUL 2>&1\"";
             }
             else
             {
