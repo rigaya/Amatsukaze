@@ -20,5 +20,5 @@ amatsukaze_cli = executable('AmatsukazeCLI',
   dependencies : amatsukaze_cli_deps,
   cpp_args : cpp_args,
   install : true,
-  link_args : [],
+  link_args : native_loader_link_args,
 )

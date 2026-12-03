@@ -20,5 +20,5 @@ amatsukaze_genlogo = executable('AmatsukazeGenLogo',
   dependencies : amatsukaze_genlogo_deps,
   cpp_args : cpp_args,
   install : true,
-  link_args : [],
+  link_args : native_loader_link_args,
 )

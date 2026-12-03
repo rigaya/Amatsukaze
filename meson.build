@@ -68,6 +68,13 @@ if host_machine.system() != 'windows'
   dl_dep = meson.get_compiler('cpp').find_library('dl', required : false)
 endif
 
+# 本体を動的ロードするCLIは、glibc 2.31でlibstdc++が起動時にpthreadの弱参照を
+# 解決できるよう、リンク時にlibpthreadを保持する。
+native_loader_link_args = []
+if host_machine.system() == 'linux'
+  native_loader_link_args = ['-Wl,--push-state,--no-as-needed', '-lpthread', '-Wl,--pop-state']
+endif
+
 # プラットフォーム依存ライブラリ
 zlib_dep = dependency('', required : false)
 if host_machine.system() != 'windows'
