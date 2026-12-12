@@ -1362,6 +1362,9 @@ namespace Amatsukaze.Server
         // CM解析のみ実行時にTrim・分割点情報を入力ディレクトリにコピーする
         [DataMember]
         public bool CopyTrimAVS { get; set; }
+        // chapter_exeの解析結果を入力ディレクトリに<入力ファイル名>.chapter_exe<映像番号>.txtとして出力する
+        [DataMember]
+        public bool OutputChapterExe { get; set; }
         [DataMember]
         public bool SchedulingEnabled { get; set; }
         [DataMember]

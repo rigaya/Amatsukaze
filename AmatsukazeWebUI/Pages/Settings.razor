@@ -443,7 +443,8 @@ else
         ("ロゴ設定がない場合はエラー扱いにする", "LogoPendAsError"),
         ("フィルタグラフを出力する", "DumpFilter"),
         ("ログの先頭に時刻を表示する", "PrintTimePrefix"),
-        ("CM解析のみ実行時にTrim・分割点情報を入力ディレクトリにコピーする", "CopyTrimAVS")
+        ("CM解析のみ実行時にTrim・分割点情報を入力ディレクトリにコピーする", "CopyTrimAVS"),
+        ("chapter_exeの解析結果を入力ディレクトリに出力する", "OutputChapterExe")
     };
 
     private readonly (string Label, string Field, string? Extensions, bool AllowFiles, bool AllowDirs)[] _pathFields = new[]

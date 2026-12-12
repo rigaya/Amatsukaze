@@ -916,6 +916,18 @@ void CMAnalyze::chapterExe(int videoFileIndex, const VideoFormat& inputFormat, c
     if (exitCode != 0) {
         THROWF(FormatException, "ChapterExeがエラーコード(%d)を返しました", exitCode);
     }
+    // 設定が有効な場合は、解析結果を入力TSと同じディレクトリに出力する。
+    // 出力先への書き込みに失敗してもエンコード自体は止めない。
+    if (setting_.isOutputChapterExeEnabled()) {
+        const auto srcPath = setting_.getTmpChapterExePath(videoFileIndex);
+        const auto dstPath = setting_.getChapterExeOutputPath(videoFileIndex);
+        if (!rgy_file_copy(srcPath, dstPath, true)) {
+            ctx.warnF(_T("[chapter_exe結果出力] コピーに失敗しました: %s -> %s"),
+                srcPath.c_str(), dstPath.c_str());
+        } else {
+            ctx.infoF(_T("[chapter_exe結果出力] 出力しました: %s"), dstPath.c_str());
+        }
+    }
 }
 
 tstring CMAnalyze::MakeJoinLogoScpArgs(int videoFileIndex) {

@@ -2666,6 +2666,10 @@ namespace Amatsukaze.Server
                 {
                     sb.Append(" --copy-trimavs");
                 }
+                if (setting.OutputChapterExe)
+                {
+                    sb.Append(" --output-chapter-exe");
+                }
                 if (profile.EnableMaxFadeLength)
                 {
                     sb.Append(" --max-fade-length ").Append(profile.MaxFadeLength);

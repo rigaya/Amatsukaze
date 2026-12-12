@@ -1800,6 +1800,12 @@ bool TestCommandLineArguments(tstring& diagnostic) {
     }
     if (!ExpectCommandLine(with({ _T("--chapter"), _T("--ignore-no-logo"), _T("--subtitles"), _T("--2pass") }),
         { { _T("chapter"), _T("1") }, { _T("subtitles"), _T("1") }, { _T("two_pass"), _T("1") } }, _T("真偽値オプション"), diagnostic)) return false;
+    // chapter_exe結果出力は既定で無効で、出力パスは映像番号付きになる
+    if (!ExpectCommandLine(with({}), { { _T("output_chapter_exe"), _T("0") },
+        { _T("chapter_exe_output0"), _T("a.ts.chapter_exe0.txt") }, { _T("chapter_exe_output1"), _T("a.ts.chapter_exe1.txt") } },
+        _T("chapter_exe結果出力の既定値と出力パス"), diagnostic)) return false;
+    if (!ExpectCommandLine(with({ _T("--output-chapter-exe") }), { { _T("output_chapter_exe"), _T("1") } },
+        _T("chapter_exe結果出力の有効化"), diagnostic)) return false;
     // ロゴ未指定のチャプター生成は拒否する
     return ExpectCommandLineStatus(with({ _T("--chapter") }), 1, _T("ロゴなしのチャプター生成"), diagnostic);
 }
