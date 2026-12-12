@@ -43,7 +43,7 @@ public class TranscodeWorkerTests
         string args = fixture.Server.MakeAmatsukazeArgs(
             ProcMode.FilterAdjust, profile, setting, "作業先", false,
             "入力.ts", "コピー元.ts", "出力.mkv", "出力.json", VideoStreamFormat.H264,
-            3088, ["logo.lgd"], true, "JL.txt", "JLS", "CE", "trim.avs", "div.txt", "再開先", "bat",
+            3088, ["logo.lgd"], true, "JL.txt", "JLS", "CE", "trim.avs", "div.txt", "再開先", null, "bat",
             "10", "20", 0);
 
         Assert.Contains(" --mode ts_analyze ", args);
@@ -75,5 +75,62 @@ public class TranscodeWorkerTests
     {
         Assert.Equal("output/program-cm.log",
             TranscodeWorker.GetOutputLogPath(ProcMode.CMCheck, "output/program", true, true));
+    }
+
+    [Theory]
+    [InlineData(ProcMode.Batch, @"C:\input\program.ts.amt_analysis.dat")]
+    [InlineData(ProcMode.AutoBatch, @"C:\input\program.ts.amt_analysis.dat")]
+    [InlineData(ProcMode.CMCheck, @"C:\input\program.ts.amt_analysis.dat")]
+    [InlineData(ProcMode.TrimAdjust, @"C:\input\program.ts.amt_analysis.dat")]
+    [InlineData(ProcMode.Test, null)]
+    public void GetAnalysisCachePath_ReturnsPathNextToSourceFileForSupportedModes(ProcMode mode, string? expectedPath)
+    {
+        var item = new QueueItem { Mode = mode, SrcPath = @"C:\input\program.ts" };
+
+        Assert.Equal(expectedPath, TranscodeWorker.GetAnalysisCachePath(item));
+    }
+
+    [Fact]
+    public void GetMoveListIncludesAnalysisCache()
+    {
+        using var temp = new TemporaryDirectory();
+        string sourceDir = Path.Combine(temp.Root, "source");
+        string destinationDir = Path.Combine(temp.Root, "destination");
+        Directory.CreateDirectory(sourceDir);
+        Directory.CreateDirectory(destinationDir);
+        string tsPath = Path.Combine(sourceDir, "program.ts");
+        string cachePath = tsPath + ".amt_analysis.dat";
+        File.WriteAllText(tsPath, "ts");
+        File.WriteAllText(cachePath, "cache");
+
+        var moveList = ServerSupport.GetMoveList(tsPath, destinationDir, withEDCB: false);
+
+        Assert.Contains(moveList, item => item.SrcPath == cachePath
+            && item.DstPath == Path.Combine(destinationDir, Path.GetFileName(cachePath)));
+    }
+
+    [Fact]
+    public void DeleteTSFileDeletesAnalysisCache()
+    {
+        using var temp = new TemporaryDirectory();
+        string tsPath = Path.Combine(temp.Root, "program.ts");
+        string cachePath = tsPath + ".amt_analysis.dat";
+        File.WriteAllText(tsPath, "ts");
+        File.WriteAllText(cachePath, "cache");
+
+        ServerSupport.DeleteTSFile(tsPath, withEDCB: false);
+
+        Assert.False(File.Exists(tsPath));
+        Assert.False(File.Exists(cachePath));
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(),
+            "amatsukaze-analysis-cache-test-" + Guid.NewGuid().ToString("N"));
+
+        public TemporaryDirectory() => Directory.CreateDirectory(Root);
+
+        public void Dispose() => Directory.Delete(Root, recursive: true);
     }
 }

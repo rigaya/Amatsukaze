@@ -293,3 +293,6 @@ void detectSubtitleMain(AMTContext& ctx, const ConfigWrapper& setting);
 
 void detectAudioMain(AMTContext& ctx, const ConfigWrapper& setting);
 
+// Reject an analysis-cache target that aliases the resume-dir manifest before the temp directory is initialized.
+void validateAnalysisCachePathConflict(const tstring& analysisCachePath, const tstring& resumeDir);
+
