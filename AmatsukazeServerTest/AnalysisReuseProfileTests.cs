@@ -72,15 +72,15 @@ public sealed class AnalysisReuseProfileTests
     public void モードとプロファイル設定で一時保持を制御し解析結果再利用とresume_dirは独立(ProcMode mode, bool noRemoveTmp, bool enabled, bool keepTmp)
     {
         const string resumeDir = @"C:\work\resume";
-        const string resumeDatPath = @"C:\input\program.ts.resume.dat";
-        var args = MakeArgs(mode, noRemoveTmp, enabled, resumeDir, resumeDatPath);
+        const string analysisCachePath = @"C:\input\program.ts.amt_analysis.dat";
+        var args = MakeArgs(mode, noRemoveTmp, enabled, resumeDir, analysisCachePath);
 
-        Assert.Equal(enabled, args.Contains($"--resume-dat \"{resumeDatPath}\"", StringComparison.Ordinal));
+        Assert.Equal(enabled, args.Contains($"--analysis-cache \"{analysisCachePath}\"", StringComparison.Ordinal));
         Assert.Contains($"--resume-dir \"{resumeDir}\"", args, StringComparison.Ordinal);
         Assert.Equal(keepTmp, args.Contains("--no-remove-tmp", StringComparison.Ordinal));
     }
 
-    private static string MakeArgs(ProcMode mode, bool noRemoveTmp, bool enabled, string resumeDir, string resumeDatPath)
+    private static string MakeArgs(ProcMode mode, bool noRemoveTmp, bool enabled, string resumeDir, string analysisCachePath)
     {
         var server = (EncodeServer)RuntimeHelpers.GetUninitializedObject(typeof(EncodeServer));
         var setting = new Setting();
@@ -109,7 +109,7 @@ public sealed class AnalysisReuseProfileTests
             string.Empty,
             string.Empty,
             resumeDir,
-            resumeDatPath,
+            analysisCachePath,
             @"C:\bat",
             string.Empty,
             string.Empty,

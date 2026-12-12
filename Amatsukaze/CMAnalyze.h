@@ -63,8 +63,8 @@ enum class LogoMatchFailKind {
     AutoOther,
 };
 
-// Resume.datから渡す、映像ごとのロゴ解析再利用候補。
-struct ResumeDatLogoReuseData {
+// 解析キャッシュから渡す、映像ごとのロゴ解析再利用候補。
+struct AnalysisCacheLogoReuseData {
     bool hasCachedCandidateData = false;
     bool hasSelectedLogo = false;
     tstring selectedLogoPath;
@@ -81,9 +81,9 @@ public:
         const ConfigWrapper& setting);
 
     void analyze(const int serviceId, const int videoFileIndex, const VideoFormat& inputFormat, const int numFrames, const bool analyzeChapterAndCM);
-    void setResumeDatLogoReuse(ResumeDatLogoReuseData data) { resumeDatLogoReuse = std::move(data); }
-    bool didResumeDatLogoCacheMiss() const { return resumeDatLogoCacheAttempted && !resumeDatLogoCacheHit; }
-    bool didAttemptResumeDatLogoAnalysis() const { return resumeDatLogoAnalysisAttempted; }
+    void setAnalysisCacheLogoReuse(AnalysisCacheLogoReuseData data) { analysisCacheLogoReuse = std::move(data); }
+    bool didAnalysisCacheLogoCacheMiss() const { return analysisCacheLogoCacheAttempted && !analysisCacheLogoCacheHit; }
+    bool didAttemptAnalysisCacheLogoAnalysis() const { return analysisCacheLogoAnalysisAttempted; }
     static bool hasLogoOffInJL(const ConfigWrapper& setting);
 
     const tstring& getLogoPath() const { return logopath; }
@@ -119,10 +119,10 @@ private:
 
     bool logoAnalysisDone;
     tstring logopath;
-    ResumeDatLogoReuseData resumeDatLogoReuse;
-    bool resumeDatLogoCacheAttempted;
-    bool resumeDatLogoCacheHit;
-    bool resumeDatLogoAnalysisAttempted;
+    AnalysisCacheLogoReuseData analysisCacheLogoReuse;
+    bool analysisCacheLogoCacheAttempted;
+    bool analysisCacheLogoCacheHit;
+    bool analysisCacheLogoAnalysisAttempted;
     std::vector<logo::LogoLoadHash> logoLoadHashes;
     logo::LogoLoadHash selectedLogoLoadHash;
     std::vector<std::pair<int32_t, int32_t>> logoScanRanges;

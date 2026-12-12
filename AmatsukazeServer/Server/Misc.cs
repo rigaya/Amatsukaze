@@ -966,7 +966,7 @@ namespace Amatsukaze.Server
             if (tsext != null)
             {
                 yield return tsext;
-                yield return tsext + ".resume.dat";
+                yield return tsext + ".amt_analysis.dat";
             }
             if (withEDCB)
             {

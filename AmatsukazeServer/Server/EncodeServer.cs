@@ -2160,7 +2160,7 @@ namespace Amatsukaze.Server
             string src, string srcOrg, string dst, string json,
             VideoStreamFormat streamFormat,
             int serviceId, string[] logofiles,
-            bool ignoreNoLogo, string jlscommand, string jlsopt, string ceopt, string trimavs, string divfile, string resumeDir, string resumeDatPath, string batDir,
+            bool ignoreNoLogo, string jlscommand, string jlsopt, string ceopt, string trimavs, string divfile, string resumeDir, string analysisCachePath, string batDir,
             string inHandle, string outHandle, int pid, DateTime programStart = default, string nicoJKAlt = null, string programTitle = null)
         {
             if (!mode.IsAnalysisOnly() && mode != ProcMode.DrcsCheck && profile != null)
@@ -2682,9 +2682,9 @@ namespace Amatsukaze.Server
                 {
                     sb.Append(" --resume-dir \"").Append(resumeDir).Append("\"");
                 }
-                if (profile.EnableAnalysisReuse && string.IsNullOrEmpty(resumeDatPath) == false)
+                if (profile.EnableAnalysisReuse && string.IsNullOrEmpty(analysisCachePath) == false)
                 {
-                    sb.Append(" --resume-dat \"").Append(resumeDatPath).Append("\"");
+                    sb.Append(" --analysis-cache \"").Append(analysisCachePath).Append("\"");
                 }
                 if (AppData_.setting.ExclusiveBatExec)
                 {

@@ -2015,7 +2015,7 @@ void logo::LogoFrame::prepareLogoData() {
     logoDataPrepared = true;
 }
 
-// 責務: Resume.datのhit確認後に走査が必要な場合だけ、ロゴ評価データを初期化する。
+// 責務: 解析キャッシュのhit確認後に走査が必要な場合だけ、ロゴ評価データを初期化する。
 void logo::LogoFrame::prepareLogoData(const int index, const LogoHeader& header) {
     try {
         deintArr[index] = LogoDataParam(LogoData(header.w, header.h, header.logUVx, header.logUVy), &header);

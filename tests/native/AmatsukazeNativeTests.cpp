@@ -3684,27 +3684,27 @@ static std::string NormalizeTestPathSeparators(std::string path) {
     return path;
 }
 
-constexpr size_t RESUME_DAT_V5_VERSION_OFFSET = 0;
-constexpr size_t RESUME_DAT_V5_CAPTIONS_PARSED_OFFSET = 60;
-constexpr size_t RESUME_DAT_V5_NO_DRCS_MAP_COUNT_OFFSET = 61;
-constexpr size_t RESUME_DAT_V5_PMTCUT_SIDE_RATE_OFFSET = 68;
-constexpr size_t RESUME_DAT_V5_LOGO_TABLE_COUNT_OFFSET = 120;
-constexpr size_t RESUME_DAT_V5_LOGO_ENTRY_OFFSET = 124;
-constexpr size_t RESUME_DAT_V5_LOGO_FILENAME_OFFSET = 128;
-constexpr size_t RESUME_DAT_V5_DETECTION_COUNT_OFFSET = 174;
-constexpr size_t RESUME_DAT_V5_DETECTION_INDEX_OFFSET = 178;
-constexpr size_t RESUME_DAT_V5_ERASE_COUNT_OFFSET = 182;
-constexpr size_t RESUME_DAT_V5_VIDEO_COUNT_OFFSET = 186;
-constexpr size_t RESUME_DAT_V5_VIDEO_FRAME_COUNT_OFFSET = 190;
-constexpr size_t RESUME_DAT_V5_VIDEO_SELECTED_LOGO_OFFSET = 194;
-constexpr size_t RESUME_DAT_V5_VIDEO_SCAN_RANGE_COUNT_OFFSET = 198;
-constexpr size_t RESUME_DAT_V5_VIDEO_LOGO_FRAME_SIZE_OFFSET = 202;
-constexpr size_t RESUME_DAT_V5_VIDEO_LOGO_FRAME_OFFSET = 210;
+constexpr size_t ANALYSIS_CACHE_V1_VERSION_OFFSET = 0;
+constexpr size_t ANALYSIS_CACHE_V1_CAPTIONS_PARSED_OFFSET = 60;
+constexpr size_t ANALYSIS_CACHE_V1_NO_DRCS_MAP_COUNT_OFFSET = 61;
+constexpr size_t ANALYSIS_CACHE_V1_PMTCUT_SIDE_RATE_OFFSET = 68;
+constexpr size_t ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET = 120;
+constexpr size_t ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET = 124;
+constexpr size_t ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET = 128;
+constexpr size_t ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET = 174;
+constexpr size_t ANALYSIS_CACHE_V1_DETECTION_INDEX_OFFSET = 178;
+constexpr size_t ANALYSIS_CACHE_V1_ERASE_COUNT_OFFSET = 182;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_COUNT_OFFSET = 186;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_FRAME_COUNT_OFFSET = 190;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET = 194;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET = 198;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET = 202;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_OFFSET = 210;
 
-static const std::vector<uint8_t>& ResumeDatV5ReferenceFixture() {
-    // wireをversion、source/context、logo table、chapter_exe0.txtの長さ(0 byte)に固定する。
+static const std::vector<uint8_t>& AnalysisCacheV1ReferenceFixture() {
+    // wireをversion、source/context、logo table、video LogoFrameまでのbyte列に固定する。
     static const std::vector<uint8_t> bytes = {
-        0x05, 0x00, 0x00, 0x00, // version = 5
+        0x01, 0x00, 0x00, 0x00, // version = 1
         0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // source size
         0x00, 0x80, 0x35, 0x0C, 0xD1, 0xDF, 0xD6, 0x01, // FILETIME ticks
         0x0D, 0x0C, 0x0B, 0x0A, // requested service ID
@@ -3739,62 +3739,61 @@ static const std::vector<uint8_t>& ResumeDatV5ReferenceFixture() {
         0x00, 0x00, 0x00, 0x00, // scan range count (empty means scan all frames)
         0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // LogoFrame byte length
         0x00, 0x7F, 0x80, 0xFF,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // chapter_exe0.txt byte length = 0
     };
     return bytes;
 }
 
-static const std::string& ResumeDatSampleLogoFilenameUtf8() {
+static const std::string& AnalysisCacheSampleLogoFilenameUtf8() {
     static const std::string value = "\xE3\x83\xAD\xE3\x82\xB4\xF0\x9F\x98\x80.lgd";
     return value;
 }
 
-static int ReadResumeDatForNativeTest(const tstring& path,
+static int ReadAnalysisCacheForNativeTest(const tstring& path,
     char* settingsFilename, const size_t settingsFilenameCapacity,
     char* videoFilename, const size_t videoFilenameCapacity,
     int64_t* sourceFileSize, int64_t* sourceWriteTimeFileTime,
     int32_t* requestedServiceId, int32_t* serviceId, int32_t* videoFrameCount,
     uint8_t* logoFrameBytes, const size_t logoFrameCapacity, size_t* logoFrameSize) {
-    return ReadResumeDatManifestForTest(path.c_str(), settingsFilename, settingsFilenameCapacity,
+    return ReadAnalysisCacheManifestForTest(path.c_str(), settingsFilename, settingsFilenameCapacity,
         videoFilename, videoFilenameCapacity, sourceFileSize, sourceWriteTimeFileTime,
         requestedServiceId, serviceId, videoFrameCount, logoFrameBytes, logoFrameCapacity, logoFrameSize);
 }
 
-static int ReadResumeDatForNativeTest(const tstring& path) {
+static int ReadAnalysisCacheForNativeTest(const tstring& path) {
     char settingsFilename[64] = {};
     char videoFilename[64] = {};
     int64_t sourceFileSize = 0, sourceWriteTimeFileTime = 0;
     int32_t requestedServiceId = 0, serviceId = 0, videoFrameCount = 0;
     uint8_t logoFrameBytes[16] = {};
     size_t logoFrameSize = 0;
-    return ReadResumeDatForNativeTest(path, settingsFilename, sizeof(settingsFilename),
+    return ReadAnalysisCacheForNativeTest(path, settingsFilename, sizeof(settingsFilename),
         videoFilename, sizeof(videoFilename), &sourceFileSize, &sourceWriteTimeFileTime,
         &requestedServiceId, &serviceId, &videoFrameCount, logoFrameBytes,
         sizeof(logoFrameBytes), &logoFrameSize);
 }
 
-static bool ExpectResumeDatReadRejected(const std::vector<uint8_t>& bytes,
+static bool ExpectAnalysisCacheReadRejected(const std::vector<uint8_t>& bytes,
     const TCHAR* message, tstring& diagnostic) {
-    TempFile file(_T("resume_dat_invalid_wire.dat"));
+    TempFile file(_T("analysis_cache_invalid_wire.dat"));
     file.write(bytes);
-    return Expect(ReadResumeDatForNativeTest(file.path()) != 0, message, diagnostic);
+    return Expect(ReadAnalysisCacheForNativeTest(file.path()) != 0, message, diagnostic);
 }
 
-bool TestResumeDatV5WireReference(tstring& diagnostic) {
-    const auto& referenceBytes = ResumeDatV5ReferenceFixture();
-    if (!Expect(referenceBytes.size() == 222, _T("独立した基準データの長さが222 byteではありません"), diagnostic)) return false;
+bool TestAnalysisCacheV1WireReference(tstring& diagnostic) {
+    const auto& referenceBytes = AnalysisCacheV1ReferenceFixture();
+    if (!Expect(referenceBytes.size() == 214, _T("独立した基準データの長さが214 byteではありません"), diagnostic)) return false;
 
-    TempFile referenceFile(_T("resume_dat_v5_reference.dat"));
-    TempFile writtenFile(_T("resume_dat_v5_written.dat"));
-    TempFile roundTripFile(_T("resume_dat_v5_roundtrip.dat"));
+    TempFile referenceFile(_T("analysis_cache_v1_reference.dat"));
+    TempFile writtenFile(_T("analysis_cache_v1_written.dat"));
+    TempFile roundTripFile(_T("analysis_cache_v1_roundtrip.dat"));
     referenceFile.write(referenceBytes);
-    const int writeStatus = WriteResumeDatSampleForTest(writtenFile.path().c_str());
-    if (!Expect(writeStatus == 0, _T("Resume.datのproduction writerが基準データを書けませんでした"), diagnostic)) return false;
+    const int writeStatus = WriteAnalysisCacheSampleForTest(writtenFile.path().c_str());
+    if (!Expect(writeStatus == 0, _T("解析キャッシュのproduction writerが基準データを書けませんでした"), diagnostic)) return false;
     if (!Expect(writtenFile.read() == referenceBytes,
-        _T("Resume.datのproduction writer bytesが独立した基準データと一致しません"), diagnostic)) return false;
+        _T("解析キャッシュのproduction writer bytesが独立した基準データと一致しません"), diagnostic)) return false;
 
-    const int roundTripStatus = RoundTripResumeDatForTest(referenceFile.path().c_str(), roundTripFile.path().c_str());
-    if (!Expect(roundTripStatus == 0, _T("基準データのResume.dat reader/writer round-tripが失敗しました"), diagnostic)) return false;
+    const int roundTripStatus = RoundTripAnalysisCacheForTest(referenceFile.path().c_str(), roundTripFile.path().c_str());
+    if (!Expect(roundTripStatus == 0, _T("基準データの解析キャッシュ reader/writer round-tripが失敗しました"), diagnostic)) return false;
     if (!Expect(roundTripFile.read() == referenceBytes,
         _T("基準データのreader/writer round-tripでフィールドbytesが変化しました"), diagnostic)) return false;
 
@@ -3804,14 +3803,14 @@ bool TestResumeDatV5WireReference(tstring& diagnostic) {
     int32_t requestedServiceId = 0, serviceId = 0, videoFrameCount = 0;
     uint8_t logoFrameBytes[16] = {};
     size_t logoFrameSize = 0;
-    const int readStatus = ReadResumeDatForNativeTest(referenceFile.path(),
+    const int readStatus = ReadAnalysisCacheForNativeTest(referenceFile.path(),
         settingsFilename, sizeof(settingsFilename), videoFilename, sizeof(videoFilename),
         &sourceFileSize, &sourceWriteTimeFileTime, &requestedServiceId, &serviceId,
         &videoFrameCount, logoFrameBytes, sizeof(logoFrameBytes), &logoFrameSize);
     const uint8_t expectedLogoFrame[] = { 0x00, 0x7F, 0x80, 0xFF };
     return Expect(readStatus == 0
-        && std::string(settingsFilename) == ResumeDatSampleLogoFilenameUtf8()
-        && std::string(videoFilename) == ResumeDatSampleLogoFilenameUtf8()
+        && std::string(settingsFilename) == AnalysisCacheSampleLogoFilenameUtf8()
+        && std::string(videoFilename) == AnalysisCacheSampleLogoFilenameUtf8()
         && sourceFileSize == 0x0102030405060708LL
         && sourceWriteTimeFileTime == 132539328000000000LL
         && requestedServiceId == 0x0A0B0C0D && serviceId == 0x11223344
@@ -3820,94 +3819,204 @@ bool TestResumeDatV5WireReference(tstring& diagnostic) {
         _T("基準データからUTF-8 basename・FILETIME・ID・frame count・LogoFrameを読み出せません"), diagnostic);
 }
 
-static void AppendResumeDatV5Uint32(std::vector<uint8_t>& bytes, const uint32_t value) {
+static void AppendAnalysisCacheV1Uint32(std::vector<uint8_t>& bytes, const uint32_t value) {
     for (size_t index = 0; index < sizeof(value); index++) {
         bytes.push_back(static_cast<uint8_t>((value >> (index * 8)) & 0xFF));
     }
 }
 
-static void AppendResumeDatV5Int32(std::vector<uint8_t>& bytes, const int32_t value) {
-    AppendResumeDatV5Uint32(bytes, static_cast<uint32_t>(value));
+static void AppendAnalysisCacheV1Int32(std::vector<uint8_t>& bytes, const int32_t value) {
+    AppendAnalysisCacheV1Uint32(bytes, static_cast<uint32_t>(value));
 }
 
-static void AppendResumeDatV5Uint64(std::vector<uint8_t>& bytes, const uint64_t value) {
+static void AppendAnalysisCacheV1Uint64(std::vector<uint8_t>& bytes, const uint64_t value) {
     for (size_t index = 0; index < sizeof(value); index++) {
         bytes.push_back(static_cast<uint8_t>((value >> (index * 8)) & 0xFF));
     }
 }
 
-bool TestResumeDatV5ChapterExe0SaveOnly(tstring& diagnostic) {
-    TempFile chapterFile(_T("chapter_exe0_resume_payload.txt"));
-    const std::vector<uint8_t> chapterBytes = { 0x43, 0x48, 0x00, 0x82, 0xA0, 0x0D, 0x0A };
-    chapterFile.write(chapterBytes);
-
-    TempFile sidecarFile(_T("resume_dat_v5_chapter_exe0.dat"));
-    if (!Expect(WriteResumeDatSampleWithChapterExe0ForTest(
-        sidecarFile.path().c_str(), chapterFile.path().c_str()) == 0,
-        _T("chapter_exe0.txtを含むResume.datを書けませんでした"), diagnostic)) return false;
-
-    std::vector<uint8_t> expected = ResumeDatV5ReferenceFixture();
-    expected.resize(expected.size() - sizeof(uint64_t));
-    AppendResumeDatV5Uint64(expected, chapterBytes.size());
-    expected.insert(expected.end(), chapterBytes.begin(), chapterBytes.end());
-    if (!Expect(sidecarFile.read() == expected,
-        _T("chapter_exe0.txtの生バイトがResume.dat末尾へ保存されませんでした"), diagnostic)) return false;
-
-    return Expect(ReadResumeDatForNativeTest(sidecarFile.path()) == 0,
-        _T("chapter_exe0.txt末尾payloadを持つv5 Resume.datを構造検証できませんでした"), diagnostic);
+static std::vector<uint8_t> MakeEmptyResumeManifestV4ReferenceFixture() {
+    std::vector<uint8_t> bytes;
+    AppendAnalysisCacheV1Int32(bytes, 4); // resume-dir manifest version
+    AppendAnalysisCacheV1Uint64(bytes, 0); // source size
+    AppendAnalysisCacheV1Uint64(bytes, 0); // source write time
+    AppendAnalysisCacheV1Int32(bytes, 1); // requested service ID
+    bytes.insert(bytes.end(), 4, 0); // captions, tsreplace, chapter, PMT cut
+    AppendAnalysisCacheV1Uint64(bytes, 0); // PMT head rate
+    AppendAnalysisCacheV1Uint64(bytes, 0); // PMT tail rate
+    AppendAnalysisCacheV1Uint64(bytes, 0); // logo path count
+    AppendAnalysisCacheV1Uint64(bytes, 0); // erase-logo path count
+    bytes.insert(bytes.end(), 4, 0); // ignore-no-logo and related flags
+    for (int index = 0; index < 8; index++) AppendAnalysisCacheV1Int32(bytes, 0); // auto-logo settings
+    AppendAnalysisCacheV1Int32(bytes, 1); // actual service ID
+    AppendAnalysisCacheV1Uint64(bytes, 0); // packet count
+    AppendAnalysisCacheV1Uint64(bytes, 0); // scramble count
+    AppendAnalysisCacheV1Uint64(bytes, 0); // total video size
+    AppendAnalysisCacheV1Uint64(bytes, 0); // splitter source size
+    AppendAnalysisCacheV1Int32(bytes, 0); // DRCS map count
+    AppendAnalysisCacheV1Int32(bytes, 0); // video count
+    return bytes;
 }
 
-static void AppendResumeDatV5LogoEntry(
+bool TestResumeManifestV4RemainsReadable(tstring& diagnostic) {
+    TempDirectory resumeDir;
+    TempFile resumeManifest(resumeDir.path(), _T("resume.dat"));
+    const auto fixture = MakeEmptyResumeManifestV4ReferenceFixture();
+    resumeManifest.write(fixture);
+    if (!Expect(ReadResumeManifestForTest(resumeManifest.path().c_str()) == 0,
+        _T("既存version 4のresume-dir manifestを読み込めません"), diagnostic)) return false;
+
+    const auto analysisCachePath = (resumeDir.path() / _T("program.ts.amt_analysis.dat")).native();
+    if (!Expect(AnalysisCachePathConflictsWithResumeManifestForTest(
+            analysisCachePath.c_str(), resumeDir.path().native().c_str()) == 0,
+        _T("resume.datと別名の解析キャッシュを衝突扱いしました"), diagnostic)) return false;
+
+    std::vector<tstring> args = {
+        _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+        _T("--resume-dir"), resumeDir.path().native(),
+        _T("--analysis-cache"), analysisCachePath,
+    };
+    if (!ExpectCommandLineStatus(args, 0, _T("v4 resume-dirと独立した解析キャッシュ"), diagnostic)) return false;
+    return Expect(resumeManifest.read() == fixture,
+        _T("独立した解析キャッシュを指定した際に既存のresume.datが変化しました"), diagnostic);
+}
+
+bool TestAnalysisCacheResumePathCollision(tstring& diagnostic) {
+    TempDirectory resumeDir(std::filesystem::current_path());
+    const auto resumeManifestPath = resumeDir.path() / _T("resume.dat");
+    const auto expectRejected = [&](const tstring& cachePath, const bool noRemoveTmp, const TCHAR* label) {
+        std::vector<tstring> args = {
+            _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+            _T("--resume-dir"), resumeDir.path().native(),
+            _T("--analysis-cache"), cachePath,
+        };
+        if (noRemoveTmp) args.push_back(_T("--no-remove-tmp"));
+        if (!ExpectCommandLineStatus(args, 1, label, diagnostic)) return false;
+        return Expect(std::filesystem::is_directory(resumeDir.path())
+            && !std::filesystem::exists(resumeManifestPath),
+            _T("衝突拒否時に空のresume-dirまたはresume.datが変更されました"), diagnostic);
+    };
+
+    const tstring absoluteCachePath = resumeManifestPath.native();
+    for (const bool noRemoveTmp : { false, true }) {
+        if (!expectRejected(absoluteCachePath, noRemoveTmp,
+            _T("resume.datがまだない衝突pathを拒否できません"))) return false;
+    }
+
+    const auto relativeCachePath = resumeManifestPath.lexically_relative(std::filesystem::current_path());
+    if (!Expect(!relativeCachePath.empty(), _T("一時ディレクトリを相対pathへ変換できません"), diagnostic)) return false;
+    if (!expectRejected(relativeCachePath.native(), false,
+        _T("相対pathで指定したresume.dat衝突を拒否できません"))) return false;
+
+#ifdef _WIN32
+    const std::vector<tstring> win32AliasNames = {
+        _T("RESUME.DAT"), _T("resume.dat."), _T("resume.dat "),
+        _T("resume.dat::$DATA"), _T("resume.dat:"),
+    };
+    for (const auto& aliasName : win32AliasNames) {
+        const auto aliasPath = (resumeDir.path() / aliasName).native();
+        if (!expectRejected(aliasPath, false,
+            _T("manifest未作成時にWindowsのcase/trailing-space-dot/ADS aliasを拒否できません"))) return false;
+    }
+#endif
+
+    const std::vector<uint8_t> sentinel = { 0x52, 0x45, 0x53, 0x55, 0x4D, 0x45, 0x00, 0xFF };
+    {
+        std::ofstream output(resumeManifestPath, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(sentinel.data()), static_cast<std::streamsize>(sentinel.size()));
+        if (!Expect(output.good(), _T("resume.dat sentinelを書けません"), diagnostic)) return false;
+    }
+    const auto unchangedSentinel = [&]() {
+        std::ifstream input(resumeManifestPath, std::ios::binary);
+        return std::vector<uint8_t>(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    };
+    for (const bool noRemoveTmp : { false, true }) {
+        std::vector<tstring> args = {
+            _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+            _T("--resume-dir"), resumeDir.path().native(),
+            _T("--analysis-cache"), absoluteCachePath,
+        };
+        if (noRemoveTmp) args.push_back(_T("--no-remove-tmp"));
+        if (!ExpectCommandLineStatus(args, 1, _T("既存resume.datとの衝突を拒否できません"), diagnostic)) return false;
+        if (!Expect(unchangedSentinel() == sentinel,
+            _T("衝突拒否時に既存resume.datが上書きされました"), diagnostic)) return false;
+    }
+
+#ifdef _WIN32
+    for (const auto& aliasName : win32AliasNames) {
+        const auto aliasPath = (resumeDir.path() / aliasName).native();
+        std::vector<tstring> aliasArgs = {
+            _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+            _T("--resume-dir"), resumeDir.path().native(),
+            _T("--analysis-cache"), aliasPath,
+        };
+        if (!ExpectCommandLineStatus(aliasArgs, 1,
+            _T("既存manifestに対するWindowsのcase/trailing-space-dot/ADS aliasを拒否できません"), diagnostic)) return false;
+        if (!Expect(unchangedSentinel() == sentinel,
+            _T("Windows path aliasの拒否時に既存resume.datが変化しました"), diagnostic)) return false;
+    }
+#endif
+
+    const auto notAdoptedResumeDir = resumeDir.path() / _T("not-created");
+    std::vector<tstring> notAdoptedArgs = {
+        _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+        _T("--resume-dir"), notAdoptedResumeDir.native(),
+        _T("--analysis-cache"), (notAdoptedResumeDir / _T("resume.dat")).native(),
+    };
+    return ExpectCommandLineStatus(notAdoptedArgs, 0,
+        _T("存在せず再利用されないresume-dirの仮想manifestを誤拒否しました"), diagnostic);
+}
+
+static void AppendAnalysisCacheV1LogoEntry(
     std::vector<uint8_t>& bytes, const std::string& filename, const uint8_t hashStart) {
-    AppendResumeDatV5Uint32(bytes, static_cast<uint32_t>(filename.size()));
+    AppendAnalysisCacheV1Uint32(bytes, static_cast<uint32_t>(filename.size()));
     bytes.insert(bytes.end(), filename.begin(), filename.end());
     for (uint32_t index = 0; index < 32; index++) {
         bytes.push_back(static_cast<uint8_t>(hashStart + index));
     }
 }
 
-static std::vector<uint8_t> MakeResumeDatV5LogoTableOrderFixture() {
-    const auto& referenceBytes = ResumeDatV5ReferenceFixture();
-    std::vector<uint8_t> bytes(referenceBytes.begin(), referenceBytes.begin() + RESUME_DAT_V5_LOGO_TABLE_COUNT_OFFSET);
-    AppendResumeDatV5Uint32(bytes, 3); // 通常候補、消去候補、映像選択の初出順
-    bytes.insert(bytes.end(), referenceBytes.begin() + RESUME_DAT_V5_LOGO_ENTRY_OFFSET,
-        referenceBytes.begin() + RESUME_DAT_V5_DETECTION_COUNT_OFFSET);
-    AppendResumeDatV5LogoEntry(bytes, "erase.lgd", 0x20);
-    AppendResumeDatV5LogoEntry(bytes, "selected.lgd", 0x40);
+static std::vector<uint8_t> MakeAnalysisCacheV1LogoTableOrderFixture() {
+    const auto& referenceBytes = AnalysisCacheV1ReferenceFixture();
+    std::vector<uint8_t> bytes(referenceBytes.begin(), referenceBytes.begin() + ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET);
+    AppendAnalysisCacheV1Uint32(bytes, 3); // 通常候補、消去候補、映像選択の初出順
+    bytes.insert(bytes.end(), referenceBytes.begin() + ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET,
+        referenceBytes.begin() + ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET);
+    AppendAnalysisCacheV1LogoEntry(bytes, "erase.lgd", 0x20);
+    AppendAnalysisCacheV1LogoEntry(bytes, "selected.lgd", 0x40);
 
-    AppendResumeDatV5Uint32(bytes, 1); // detection candidates
-    AppendResumeDatV5Uint32(bytes, 0);
-    AppendResumeDatV5Uint32(bytes, 1); // erase candidates
-    AppendResumeDatV5Uint32(bytes, 1);
-    AppendResumeDatV5Uint32(bytes, 2); // videos
-    AppendResumeDatV5Int32(bytes, 1234);
-    AppendResumeDatV5Int32(bytes, 2);
-    AppendResumeDatV5Uint32(bytes, 2); // 走査範囲: [0,10), [20,30)
-    AppendResumeDatV5Int32(bytes, 0);
-    AppendResumeDatV5Int32(bytes, 10);
-    AppendResumeDatV5Int32(bytes, 20);
-    AppendResumeDatV5Int32(bytes, 30);
-    AppendResumeDatV5Uint64(bytes, 4);
+    AppendAnalysisCacheV1Uint32(bytes, 1); // detection candidates
+    AppendAnalysisCacheV1Uint32(bytes, 0);
+    AppendAnalysisCacheV1Uint32(bytes, 1); // erase candidates
+    AppendAnalysisCacheV1Uint32(bytes, 1);
+    AppendAnalysisCacheV1Uint32(bytes, 2); // videos
+    AppendAnalysisCacheV1Int32(bytes, 1234);
+    AppendAnalysisCacheV1Int32(bytes, 2);
+    AppendAnalysisCacheV1Uint32(bytes, 2); // 走査範囲: [0,10), [20,30)
+    AppendAnalysisCacheV1Int32(bytes, 0);
+    AppendAnalysisCacheV1Int32(bytes, 10);
+    AppendAnalysisCacheV1Int32(bytes, 20);
+    AppendAnalysisCacheV1Int32(bytes, 30);
+    AppendAnalysisCacheV1Uint64(bytes, 4);
     bytes.insert(bytes.end(), { 0x00, 0x7F, 0x80, 0xFF });
-    AppendResumeDatV5Int32(bytes, 42);
-    AppendResumeDatV5Int32(bytes, -1);
-    AppendResumeDatV5Uint32(bytes, 0); // 未選択videoは走査範囲なし
-    AppendResumeDatV5Uint64(bytes, 0);
-    AppendResumeDatV5Uint64(bytes, 0); // chapter_exe0.txt byte length
+    AppendAnalysisCacheV1Int32(bytes, 42);
+    AppendAnalysisCacheV1Int32(bytes, -1);
+    AppendAnalysisCacheV1Uint32(bytes, 0); // 未選択videoは走査範囲なし
+    AppendAnalysisCacheV1Uint64(bytes, 0);
     return bytes;
 }
 
-bool TestResumeDatV5LogoTableOrderRoundTrip(tstring& diagnostic) {
-    const auto fixture = MakeResumeDatV5LogoTableOrderFixture();
-    if (!Expect(fixture.size() == 355,
-        _T("複数ロゴ候補・範囲・未選択video fixtureの長さが355 byteではありません"), diagnostic)) return false;
+bool TestAnalysisCacheV1LogoTableOrderRoundTrip(tstring& diagnostic) {
+    const auto fixture = MakeAnalysisCacheV1LogoTableOrderFixture();
+    if (!Expect(fixture.size() == 347,
+        _T("複数ロゴ候補・範囲・未選択video fixtureの長さが347 byteではありません"), diagnostic)) return false;
 
-    TempFile input(_T("resume_dat_v5_logo_table_order.dat"));
-    TempFile output(_T("resume_dat_v5_logo_table_roundtrip.dat"));
+    TempFile input(_T("analysis_cache_v1_logo_table_order.dat"));
+    TempFile output(_T("analysis_cache_v1_logo_table_roundtrip.dat"));
     input.write(fixture);
-    const int roundTripStatus = RoundTripResumeDatForTest(input.path().c_str(), output.path().c_str());
+    const int roundTripStatus = RoundTripAnalysisCacheForTest(input.path().c_str(), output.path().c_str());
     if (!Expect(roundTripStatus == 0,
-        _T("複数ロゴ候補・範囲を含むResume.datのreader/writer round-tripが失敗しました"), diagnostic)) return false;
+        _T("複数ロゴ候補・範囲を含む解析キャッシュのreader/writer round-tripが失敗しました"), diagnostic)) return false;
     if (!Expect(output.read() == fixture,
         _T("ロゴtable順、candidate index、video選択、scan range、LogoFrame bytesがround-tripで変化しました"), diagnostic)) return false;
 
@@ -3918,170 +4027,170 @@ bool TestResumeDatV5LogoTableOrderRoundTrip(tstring& diagnostic) {
     uint8_t logoFrameBytes[16] = {};
     size_t logoFrameSize = 0;
     const uint8_t expectedLogoFrame[] = { 0x00, 0x7F, 0x80, 0xFF };
-    const int readStatus = ReadResumeDatForNativeTest(input.path(),
+    const int readStatus = ReadAnalysisCacheForNativeTest(input.path(),
         settingsFilename, sizeof(settingsFilename), videoFilename, sizeof(videoFilename),
         &sourceFileSize, &sourceWriteTimeFileTime, &requestedServiceId, &serviceId,
         &videoFrameCount, logoFrameBytes, sizeof(logoFrameBytes), &logoFrameSize);
     return Expect(readStatus == 0
-        && std::string(settingsFilename) == ResumeDatSampleLogoFilenameUtf8()
+        && std::string(settingsFilename) == AnalysisCacheSampleLogoFilenameUtf8()
         && std::string(videoFilename) == "selected.lgd"
         && videoFrameCount == 1234 && logoFrameSize == 4
         && std::memcmp(logoFrameBytes, expectedLogoFrame, sizeof(expectedLogoFrame)) == 0,
         _T("通常候補と選択済みロゴがtable indexから解決されません"), diagnostic);
 }
 
-static void SetResumeDatUint32LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const uint32_t value) {
+static void SetAnalysisCacheUint32LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const uint32_t value) {
     for (size_t index = 0; index < sizeof(value); index++) {
         bytes[offset + index] = static_cast<uint8_t>((value >> (index * 8)) & 0xFF);
     }
 }
 
-static void SetResumeDatInt32LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const int32_t value) {
-    SetResumeDatUint32LittleEndian(bytes, offset, static_cast<uint32_t>(value));
+static void SetAnalysisCacheInt32LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const int32_t value) {
+    SetAnalysisCacheUint32LittleEndian(bytes, offset, static_cast<uint32_t>(value));
 }
 
-static void SetResumeDatUint64LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const uint64_t value) {
+static void SetAnalysisCacheUint64LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const uint64_t value) {
     for (size_t index = 0; index < sizeof(value); index++) {
         bytes[offset + index] = static_cast<uint8_t>((value >> (index * 8)) & 0xFF);
     }
 }
 
-bool TestResumeDatV5RejectsInvalidWire(tstring& diagnostic) {
-    const auto& referenceBytes = ResumeDatV5ReferenceFixture();
-    constexpr uint32_t MAX_RESUME_DAT_LOGO_TABLE_COUNT_FOR_TEST = 3U * 4096U;
+bool TestAnalysisCacheV1RejectsInvalidWire(tstring& diagnostic) {
+    const auto& referenceBytes = AnalysisCacheV1ReferenceFixture();
+    constexpr uint32_t MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT_FOR_TEST = 3U * 4096U;
 
     auto invalidUtf8 = referenceBytes;
-    invalidUtf8[RESUME_DAT_V5_LOGO_FILENAME_OFFSET] = 0xFF;
-    if (!ExpectResumeDatReadRejected(invalidUtf8, _T("不正UTF-8を含むResume.datを受理しました"), diagnostic)) return false;
+    invalidUtf8[ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET] = 0xFF;
+    if (!ExpectAnalysisCacheReadRejected(invalidUtf8, _T("不正UTF-8を含む解析キャッシュを受理しました"), diagnostic)) return false;
 
     auto embeddedNul = referenceBytes;
-    embeddedNul[RESUME_DAT_V5_LOGO_FILENAME_OFFSET + 11] = 0x00;
-    if (!ExpectResumeDatReadRejected(embeddedNul, _T("NULを含むUTF-8 basenameを受理しました"), diagnostic)) return false;
+    embeddedNul[ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET + 11] = 0x00;
+    if (!ExpectAnalysisCacheReadRejected(embeddedNul, _T("NULを含むUTF-8 basenameを受理しました"), diagnostic)) return false;
 
     auto pathInBasename = referenceBytes;
-    pathInBasename[RESUME_DAT_V5_LOGO_FILENAME_OFFSET + 10] = '/';
-    if (!ExpectResumeDatReadRejected(pathInBasename, _T("path成分を含むlogo basenameを受理しました"), diagnostic)) return false;
+    pathInBasename[ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET + 10] = '/';
+    if (!ExpectAnalysisCacheReadRejected(pathInBasename, _T("path成分を含むlogo basenameを受理しました"), diagnostic)) return false;
 
     auto invalidBool = referenceBytes;
-    invalidBool[RESUME_DAT_V5_CAPTIONS_PARSED_OFFSET] = 2;
-    if (!ExpectResumeDatReadRejected(invalidBool, _T("0/1以外のbool値を受理しました"), diagnostic)) return false;
+    invalidBool[ANALYSIS_CACHE_V1_CAPTIONS_PARSED_OFFSET] = 2;
+    if (!ExpectAnalysisCacheReadRejected(invalidBool, _T("0/1以外のbool値を受理しました"), diagnostic)) return false;
 
     auto truncated = referenceBytes;
     truncated.pop_back();
-    if (!ExpectResumeDatReadRejected(truncated, _T("末尾が切れたResume.datを受理しました"), diagnostic)) return false;
+    if (!ExpectAnalysisCacheReadRejected(truncated, _T("末尾が切れた解析キャッシュを受理しました"), diagnostic)) return false;
 
     auto trailingByte = referenceBytes;
     trailingByte.push_back(0);
-    if (!ExpectResumeDatReadRejected(trailingByte, _T("未解釈の末尾byteを含むResume.datを受理しました"), diagnostic)) return false;
+    if (!ExpectAnalysisCacheReadRejected(trailingByte, _T("未解釈の末尾byteを含む解析キャッシュを受理しました"), diagnostic)) return false;
 
     auto oversizedString = referenceBytes;
-    SetResumeDatUint32LittleEndian(oversizedString, RESUME_DAT_V5_LOGO_ENTRY_OFFSET, 1024 * 1024 + 1);
-    if (!ExpectResumeDatReadRejected(oversizedString, _T("上限を超えるUTF-8文字列長を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(oversizedString, ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET, 1024 * 1024 + 1);
+    if (!ExpectAnalysisCacheReadRejected(oversizedString, _T("上限を超えるUTF-8文字列長を受理しました"), diagnostic)) return false;
 
     auto oversizedLogoCount = referenceBytes;
-    SetResumeDatUint32LittleEndian(oversizedLogoCount, RESUME_DAT_V5_LOGO_TABLE_COUNT_OFFSET,
-        MAX_RESUME_DAT_LOGO_TABLE_COUNT_FOR_TEST + 1);
-    if (!ExpectResumeDatReadRejected(oversizedLogoCount, _T("上限を超えるロゴtable数を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(oversizedLogoCount, ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET,
+        MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT_FOR_TEST + 1);
+    if (!ExpectAnalysisCacheReadRejected(oversizedLogoCount, _T("上限を超えるロゴtable数を受理しました"), diagnostic)) return false;
 
     auto oversizedDetectionCount = referenceBytes;
-    SetResumeDatUint32LittleEndian(oversizedDetectionCount, RESUME_DAT_V5_DETECTION_COUNT_OFFSET, 4097);
-    if (!ExpectResumeDatReadRejected(oversizedDetectionCount, _T("上限を超える通常候補数を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(oversizedDetectionCount, ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET, 4097);
+    if (!ExpectAnalysisCacheReadRejected(oversizedDetectionCount, _T("上限を超える通常候補数を受理しました"), diagnostic)) return false;
 
     auto duplicateLogoName = referenceBytes;
     const std::vector<uint8_t> duplicateLogoEntry(
-        referenceBytes.begin() + RESUME_DAT_V5_LOGO_ENTRY_OFFSET,
-        referenceBytes.begin() + RESUME_DAT_V5_DETECTION_COUNT_OFFSET);
-    duplicateLogoName.insert(duplicateLogoName.begin() + RESUME_DAT_V5_DETECTION_COUNT_OFFSET,
+        referenceBytes.begin() + ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET,
+        referenceBytes.begin() + ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET);
+    duplicateLogoName.insert(duplicateLogoName.begin() + ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET,
         duplicateLogoEntry.begin(), duplicateLogoEntry.end());
-    SetResumeDatUint32LittleEndian(duplicateLogoName, RESUME_DAT_V5_LOGO_TABLE_COUNT_OFFSET, 2);
-    if (!ExpectResumeDatReadRejected(duplicateLogoName, _T("重複basenameを持つlogo tableを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(duplicateLogoName, ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET, 2);
+    if (!ExpectAnalysisCacheReadRejected(duplicateLogoName, _T("重複basenameを持つlogo tableを受理しました"), diagnostic)) return false;
 
     auto invalidDetectionIndex = referenceBytes;
-    SetResumeDatUint32LittleEndian(invalidDetectionIndex, RESUME_DAT_V5_DETECTION_INDEX_OFFSET, 1);
-    if (!ExpectResumeDatReadRejected(invalidDetectionIndex, _T("table範囲外の通常候補indexを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(invalidDetectionIndex, ANALYSIS_CACHE_V1_DETECTION_INDEX_OFFSET, 1);
+    if (!ExpectAnalysisCacheReadRejected(invalidDetectionIndex, _T("table範囲外の通常候補indexを受理しました"), diagnostic)) return false;
 
     auto duplicateDetectionIndex = referenceBytes;
-    duplicateDetectionIndex.insert(duplicateDetectionIndex.begin() + RESUME_DAT_V5_ERASE_COUNT_OFFSET,
+    duplicateDetectionIndex.insert(duplicateDetectionIndex.begin() + ANALYSIS_CACHE_V1_ERASE_COUNT_OFFSET,
         { 0x00, 0x00, 0x00, 0x00 });
-    SetResumeDatUint32LittleEndian(duplicateDetectionIndex, RESUME_DAT_V5_DETECTION_COUNT_OFFSET, 2);
-    if (!ExpectResumeDatReadRejected(duplicateDetectionIndex, _T("重複通常候補indexを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(duplicateDetectionIndex, ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET, 2);
+    if (!ExpectAnalysisCacheReadRejected(duplicateDetectionIndex, _T("重複通常候補indexを受理しました"), diagnostic)) return false;
 
     auto invalidEraseIndex = referenceBytes;
-    SetResumeDatUint32LittleEndian(invalidEraseIndex, RESUME_DAT_V5_ERASE_COUNT_OFFSET, 1);
-    invalidEraseIndex.insert(invalidEraseIndex.begin() + RESUME_DAT_V5_VIDEO_COUNT_OFFSET,
+    SetAnalysisCacheUint32LittleEndian(invalidEraseIndex, ANALYSIS_CACHE_V1_ERASE_COUNT_OFFSET, 1);
+    invalidEraseIndex.insert(invalidEraseIndex.begin() + ANALYSIS_CACHE_V1_VIDEO_COUNT_OFFSET,
         { 0x01, 0x00, 0x00, 0x00 });
-    if (!ExpectResumeDatReadRejected(invalidEraseIndex, _T("table範囲外の消去候補indexを受理しました"), diagnostic)) return false;
+    if (!ExpectAnalysisCacheReadRejected(invalidEraseIndex, _T("table範囲外の消去候補indexを受理しました"), diagnostic)) return false;
 
     auto invalidVideoCount = referenceBytes;
-    SetResumeDatUint32LittleEndian(invalidVideoCount, RESUME_DAT_V5_VIDEO_COUNT_OFFSET, 4097);
-    if (!ExpectResumeDatReadRejected(invalidVideoCount, _T("上限を超えるvideo数を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(invalidVideoCount, ANALYSIS_CACHE_V1_VIDEO_COUNT_OFFSET, 4097);
+    if (!ExpectAnalysisCacheReadRejected(invalidVideoCount, _T("上限を超えるvideo数を受理しました"), diagnostic)) return false;
 
     auto negativeFrameCount = referenceBytes;
-    SetResumeDatInt32LittleEndian(negativeFrameCount, RESUME_DAT_V5_VIDEO_FRAME_COUNT_OFFSET, -1);
-    if (!ExpectResumeDatReadRejected(negativeFrameCount, _T("負のframe countを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheInt32LittleEndian(negativeFrameCount, ANALYSIS_CACHE_V1_VIDEO_FRAME_COUNT_OFFSET, -1);
+    if (!ExpectAnalysisCacheReadRejected(negativeFrameCount, _T("負のframe countを受理しました"), diagnostic)) return false;
 
     auto negativeDrcsCount = referenceBytes;
-    SetResumeDatInt32LittleEndian(negativeDrcsCount, RESUME_DAT_V5_NO_DRCS_MAP_COUNT_OFFSET, -1);
-    if (!ExpectResumeDatReadRejected(negativeDrcsCount, _T("負のDRCS未登録数を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheInt32LittleEndian(negativeDrcsCount, ANALYSIS_CACHE_V1_NO_DRCS_MAP_COUNT_OFFSET, -1);
+    if (!ExpectAnalysisCacheReadRejected(negativeDrcsCount, _T("負のDRCS未登録数を受理しました"), diagnostic)) return false;
 
     auto nonFiniteRate = referenceBytes;
-    SetResumeDatUint64LittleEndian(nonFiniteRate, RESUME_DAT_V5_PMTCUT_SIDE_RATE_OFFSET, 0x7FF8000000000000ULL);
-    if (!ExpectResumeDatReadRejected(nonFiniteRate, _T("有限値でないPMT cut side rateを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint64LittleEndian(nonFiniteRate, ANALYSIS_CACHE_V1_PMTCUT_SIDE_RATE_OFFSET, 0x7FF8000000000000ULL);
+    if (!ExpectAnalysisCacheReadRejected(nonFiniteRate, _T("有限値でないPMT cut side rateを受理しました"), diagnostic)) return false;
 
     auto oversizedPayload = referenceBytes;
-    SetResumeDatUint64LittleEndian(oversizedPayload,
-        RESUME_DAT_V5_VIDEO_LOGO_FRAME_SIZE_OFFSET, 64ULL * 1024 * 1024 + 1);
-    if (!ExpectResumeDatReadRejected(oversizedPayload, _T("上限を超えるLogoFrame長を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint64LittleEndian(oversizedPayload,
+        ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET, 64ULL * 1024 * 1024 + 1);
+    if (!ExpectAnalysisCacheReadRejected(oversizedPayload, _T("上限を超えるLogoFrame長を受理しました"), diagnostic)) return false;
 
     auto wrongVersion = referenceBytes;
-    wrongVersion[RESUME_DAT_V5_VERSION_OFFSET] = 4;
-    if (!ExpectResumeDatReadRejected(wrongVersion, _T("version 4のResume.datを受理しました"), diagnostic)) return false;
+    wrongVersion[ANALYSIS_CACHE_V1_VERSION_OFFSET] = 2;
+    if (!ExpectAnalysisCacheReadRejected(wrongVersion, _T("未対応versionの解析キャッシュを受理しました"), diagnostic)) return false;
 
     auto invalidSelectedIndex = referenceBytes;
-    SetResumeDatInt32LittleEndian(invalidSelectedIndex, RESUME_DAT_V5_VIDEO_SELECTED_LOGO_OFFSET, 1);
-    if (!ExpectResumeDatReadRejected(invalidSelectedIndex, _T("table範囲外のselected logo indexを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheInt32LittleEndian(invalidSelectedIndex, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, 1);
+    if (!ExpectAnalysisCacheReadRejected(invalidSelectedIndex, _T("table範囲外のselected logo indexを受理しました"), diagnostic)) return false;
 
     auto selectedIndexBelowNone = referenceBytes;
-    SetResumeDatInt32LittleEndian(selectedIndexBelowNone, RESUME_DAT_V5_VIDEO_SELECTED_LOGO_OFFSET, -2);
-    if (!ExpectResumeDatReadRejected(selectedIndexBelowNone, _T("-1より小さいselected logo indexを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheInt32LittleEndian(selectedIndexBelowNone, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, -2);
+    if (!ExpectAnalysisCacheReadRejected(selectedIndexBelowNone, _T("-1より小さいselected logo indexを受理しました"), diagnostic)) return false;
 
     auto excessiveRangeCount = referenceBytes;
-    SetResumeDatUint32LittleEndian(excessiveRangeCount, RESUME_DAT_V5_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1235);
-    if (!ExpectResumeDatReadRejected(excessiveRangeCount, _T("frame countを超えるscan range数を受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint32LittleEndian(excessiveRangeCount, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1235);
+    if (!ExpectAnalysisCacheReadRejected(excessiveRangeCount, _T("frame countを超えるscan range数を受理しました"), diagnostic)) return false;
 
     auto unselectedWithRange = referenceBytes;
-    SetResumeDatInt32LittleEndian(unselectedWithRange, RESUME_DAT_V5_VIDEO_SELECTED_LOGO_OFFSET, -1);
-    SetResumeDatUint32LittleEndian(unselectedWithRange, RESUME_DAT_V5_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
-    if (!ExpectResumeDatReadRejected(unselectedWithRange, _T("未選択videoのscan rangeを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheInt32LittleEndian(unselectedWithRange, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, -1);
+    SetAnalysisCacheUint32LittleEndian(unselectedWithRange, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
+    if (!ExpectAnalysisCacheReadRejected(unselectedWithRange, _T("未選択videoのscan rangeを受理しました"), diagnostic)) return false;
 
     auto invalidRangeBounds = referenceBytes;
-    SetResumeDatUint32LittleEndian(invalidRangeBounds, RESUME_DAT_V5_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
-    invalidRangeBounds.insert(invalidRangeBounds.begin() + RESUME_DAT_V5_VIDEO_LOGO_FRAME_SIZE_OFFSET,
+    SetAnalysisCacheUint32LittleEndian(invalidRangeBounds, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
+    invalidRangeBounds.insert(invalidRangeBounds.begin() + ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET,
         { 0x0A, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00 }); // start=10, endExclusive=2
-    if (!ExpectResumeDatReadRejected(invalidRangeBounds, _T("start>=endExclusiveのscan rangeを受理しました"), diagnostic)) return false;
+    if (!ExpectAnalysisCacheReadRejected(invalidRangeBounds, _T("start>=endExclusiveのscan rangeを受理しました"), diagnostic)) return false;
 
     auto rangeBeyondFrameCount = referenceBytes;
-    SetResumeDatUint32LittleEndian(rangeBeyondFrameCount, RESUME_DAT_V5_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
-    rangeBeyondFrameCount.insert(rangeBeyondFrameCount.begin() + RESUME_DAT_V5_VIDEO_LOGO_FRAME_SIZE_OFFSET,
+    SetAnalysisCacheUint32LittleEndian(rangeBeyondFrameCount, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
+    rangeBeyondFrameCount.insert(rangeBeyondFrameCount.begin() + ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET,
         { 0x00, 0x00, 0x00, 0x00, 0xD3, 0x04, 0x00, 0x00 }); // [0,1235), frame count=1234
-    if (!ExpectResumeDatReadRejected(rangeBeyondFrameCount, _T("frame countを超えるscan range endを受理しました"), diagnostic)) return false;
+    if (!ExpectAnalysisCacheReadRejected(rangeBeyondFrameCount, _T("frame countを超えるscan range endを受理しました"), diagnostic)) return false;
 
     auto overlappingRanges = referenceBytes;
-    SetResumeDatUint32LittleEndian(overlappingRanges, RESUME_DAT_V5_VIDEO_SCAN_RANGE_COUNT_OFFSET, 2);
-    overlappingRanges.insert(overlappingRanges.begin() + RESUME_DAT_V5_VIDEO_LOGO_FRAME_SIZE_OFFSET,
+    SetAnalysisCacheUint32LittleEndian(overlappingRanges, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 2);
+    overlappingRanges.insert(overlappingRanges.begin() + ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET,
         { 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00,
           0x09, 0x00, 0x00, 0x00, 0x0F, 0x00, 0x00, 0x00 }); // [0,10), [9,15)
-    if (!ExpectResumeDatReadRejected(overlappingRanges, _T("重複scan rangeを受理しました"), diagnostic)) return false;
+    if (!ExpectAnalysisCacheReadRejected(overlappingRanges, _T("重複scan rangeを受理しました"), diagnostic)) return false;
 
     auto selectedWithoutPayload = referenceBytes;
-    SetResumeDatUint64LittleEndian(selectedWithoutPayload, RESUME_DAT_V5_VIDEO_LOGO_FRAME_SIZE_OFFSET, 0);
-    selectedWithoutPayload.resize(RESUME_DAT_V5_VIDEO_LOGO_FRAME_OFFSET);
-    if (!ExpectResumeDatReadRejected(selectedWithoutPayload, _T("LogoFrame payloadのないselected videoを受理しました"), diagnostic)) return false;
+    SetAnalysisCacheUint64LittleEndian(selectedWithoutPayload, ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET, 0);
+    selectedWithoutPayload.resize(ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_OFFSET);
+    if (!ExpectAnalysisCacheReadRejected(selectedWithoutPayload, _T("LogoFrame payloadのないselected videoを受理しました"), diagnostic)) return false;
 
     auto unselectedWithPayload = referenceBytes;
-    SetResumeDatInt32LittleEndian(unselectedWithPayload, RESUME_DAT_V5_VIDEO_SELECTED_LOGO_OFFSET, -1);
-    return ExpectResumeDatReadRejected(unselectedWithPayload,
-        _T("selected logoなしのvideoへpayloadを保存したResume.datを受理しました"), diagnostic);
+    SetAnalysisCacheInt32LittleEndian(unselectedWithPayload, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, -1);
+    return ExpectAnalysisCacheReadRejected(unselectedWithPayload,
+        _T("selected logoなしのvideoへpayloadを保存した解析キャッシュを受理しました"), diagnostic);
 }
 
 static int RebaseLogoPathsForNativeTest(
@@ -4096,7 +4205,7 @@ static int RebaseLogoPathsForNativeTest(
     for (const auto& filename : videoLogoFilenames) videoPointers.push_back(filename.c_str());
     char buffer[4096] = {};
     size_t outputLength = 0;
-    const int status = RebaseResumeDatLogoPathsForTest(
+    const int status = RebaseAnalysisCacheLogoPathsForTest(
         savedPointers.data(), savedPointers.size(),
         currentPointers.data(), currentPointers.size(),
         videoPointers.data(), videoPointers.size(),
@@ -4105,11 +4214,11 @@ static int RebaseLogoPathsForNativeTest(
     return status;
 }
 
-static int ValidateResumeDatLogoFilenameForNativeTest(const tstring& filename) {
-    return ValidateResumeDatLogoFilenameForTest(filename.data(), filename.size());
+static int ValidateAnalysisCacheLogoFilenameForNativeTest(const tstring& filename) {
+    return ValidateAnalysisCacheLogoFilenameForTest(filename.data(), filename.size());
 }
 
-bool TestResumeDatLogoFilenameRebase(tstring& diagnostic) {
+bool TestAnalysisCacheLogoFilenameRebase(tstring& diagnostic) {
     TempDirectory directory(std::filesystem::current_path());
     TempFile selectedLogo(directory.path(), _T("selected_日本.lgd"));
     TempFile secondLogo(directory.path(), _T("second.lgd"));
@@ -4145,7 +4254,7 @@ bool TestResumeDatLogoFilenameRebase(tstring& diagnostic) {
     {
         TempDirectory bareDirectory(directory.path());
         ScopedCurrentPath bareCurrentPath(bareDirectory.path());
-        const tstring bareFilename = _T("resume_dat_logo_bare_current_path.lgd");
+        const tstring bareFilename = _T("analysis_cache_logo_bare_current_path.lgd");
         TempFile bareLogo(std::filesystem::current_path(), bareFilename.c_str());
         bareLogo.write({ 0x7A });
         status = RebaseLogoPathsForNativeTest({ bareFilename }, { bareFilename }, { bareFilename },
@@ -4156,18 +4265,18 @@ bool TestResumeDatLogoFilenameRebase(tstring& diagnostic) {
             _T("parentが空のbare filenameをcurrent directoryから解決できません"), diagnostic)) return false;
     }
 
-    if (!Expect(ValidateResumeDatLogoFilenameForNativeTest(selectedFilename) == 0,
+    if (!Expect(ValidateAnalysisCacheLogoFilenameForNativeTest(selectedFilename) == 0,
         _T("日本語logo basenameを不正と判定しました"), diagnostic)) return false;
     for (const auto& invalidFilename : { tstring(), tstring(_T(".")), tstring(_T("..")),
         tstring(_T("../selected.lgd")), tstring(_T("folder/selected.lgd")),
         tstring(_T("folder\\selected.lgd")), tstring(_T("C:relative.lgd")) }) {
-        if (!Expect(ValidateResumeDatLogoFilenameForNativeTest(invalidFilename) != 0,
+        if (!Expect(ValidateAnalysisCacheLogoFilenameForNativeTest(invalidFilename) != 0,
             _T("path成分を含むlogo basenameを受理しました"), diagnostic)) return false;
     }
     tstring nulFilename = _T("selected");
     nulFilename.push_back(static_cast<tchar>(0));
     nulFilename += _T(".lgd");
-    if (!Expect(ValidateResumeDatLogoFilenameForNativeTest(nulFilename) != 0,
+    if (!Expect(ValidateAnalysisCacheLogoFilenameForNativeTest(nulFilename) != 0,
         _T("NULを含むlogo basenameを受理しました"), diagnostic)) return false;
 
     const tstring autoFilename = _T("SID123-auto-20261104_010203.lgd");
@@ -4275,7 +4384,7 @@ bool TestResumeDatLogoFilenameRebase(tstring& diagnostic) {
         && output.empty(), _T("logoなしの設定をfallbackと誤判定しました"), diagnostic)) return false;
     if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, currentPaths, videoFilenames,
         _T("erase.lgd"), output) != 0,
-        _T("追加ロゴ消し設定をResume.dat再利用へ通しました"), diagnostic)) return false;
+        _T("追加ロゴ消し設定を解析キャッシュ再利用へ通しました"), diagnostic)) return false;
     return true;
 }
 
@@ -5293,11 +5402,12 @@ constexpr TestCase TEST_CASES[] = {
     { _T("audio_silent_adts_bytes"), TestAudioSilentAdtsBytes },
     { _T("audio_channel_conversion"), TestAudioChannelConversion },
     { _T("subprocess_start_order"), TestSubProcessStart },
-    { _T("resume_dat_v5_wire_reference"), TestResumeDatV5WireReference },
-    { _T("resume_dat_v5_chapter_exe0_save_only"), TestResumeDatV5ChapterExe0SaveOnly },
-    { _T("resume_dat_v5_logo_table_order_round_trip"), TestResumeDatV5LogoTableOrderRoundTrip },
-    { _T("resume_dat_v5_rejects_invalid_wire"), TestResumeDatV5RejectsInvalidWire },
-    { _T("resume_dat_logo_filename_rebase"), TestResumeDatLogoFilenameRebase },
+    { _T("analysis_cache_v1_wire_reference"), TestAnalysisCacheV1WireReference },
+    { _T("resume_manifest_v4_remains_readable"), TestResumeManifestV4RemainsReadable },
+    { _T("analysis_cache_resume_path_collision"), TestAnalysisCacheResumePathCollision },
+    { _T("analysis_cache_v1_logo_table_order_round_trip"), TestAnalysisCacheV1LogoTableOrderRoundTrip },
+    { _T("analysis_cache_v1_rejects_invalid_wire"), TestAnalysisCacheV1RejectsInvalidWire },
+    { _T("analysis_cache_logo_filename_rebase"), TestAnalysisCacheLogoFilenameRebase },
     { _T("cm_logo_off_in_jl_legacy_equivalence"), TestLogoOffInJLLegacyEquivalence },
     { _T("command_line_arguments"), TestCommandLineArguments },
     { _T("source_dat_serialization"), TestSourceDatSerialization },

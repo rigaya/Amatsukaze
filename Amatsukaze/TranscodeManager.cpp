@@ -52,35 +52,36 @@ struct WhisperAudioEntry {
     int dualMonoChannel; // -1: original stereo, 0/1: dual mono channel selection
 };
 
-constexpr int RESUME_MANIFEST_VERSION = 5; // --resume-dirとResume.datで共有する形式番号
+constexpr int RESUME_MANIFEST_VERSION = 4; // --resume-dir/resume.datの既存形式を維持する
+constexpr int ANALYSIS_CACHE_VERSION = 1; // 入力TSと同一ディレクトリのロゴ解析キャッシュ形式
 // 前回の解析結果を再利用できるように保存する。
-constexpr int64_t MAX_RESUME_DAT_PAYLOAD_SIZE = 64LL * 1024 * 1024;
-constexpr uint32_t MAX_RESUME_DAT_LOGO_COUNT = 4096;
-constexpr uint32_t MAX_RESUME_DAT_VIDEO_COUNT = 4096;
-constexpr uint32_t MAX_RESUME_DAT_LOGO_TABLE_COUNT =
-    MAX_RESUME_DAT_LOGO_COUNT * 2 + MAX_RESUME_DAT_VIDEO_COUNT;
-constexpr uint32_t MAX_RESUME_DAT_STRING_SIZE = 1024 * 1024;
-constexpr int64_t RESUME_DAT_VIDEO_RECORD_MIN_SIZE = sizeof(int32_t) * 2 + sizeof(uint32_t) + sizeof(uint64_t);
+constexpr int64_t MAX_ANALYSIS_CACHE_PAYLOAD_SIZE = 64LL * 1024 * 1024;
+constexpr uint32_t MAX_ANALYSIS_CACHE_LOGO_COUNT = 4096;
+constexpr uint32_t MAX_ANALYSIS_CACHE_VIDEO_COUNT = 4096;
+constexpr uint32_t MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT =
+    MAX_ANALYSIS_CACHE_LOGO_COUNT * 2 + MAX_ANALYSIS_CACHE_VIDEO_COUNT;
+constexpr uint32_t MAX_ANALYSIS_CACHE_STRING_SIZE = 1024 * 1024;
+constexpr int64_t ANALYSIS_CACHE_VIDEO_RECORD_MIN_SIZE = sizeof(int32_t) * 2 + sizeof(uint32_t) + sizeof(uint64_t);
 
-struct ResumeDatLogoEntry {
+struct AnalysisCacheLogoEntry {
     tstring filename;
     std::array<uint8_t, 32> sha256 = {};
 };
 
-struct ResumeDatScanRange {
+struct AnalysisCacheScanRange {
     int32_t start = 0;
     int32_t endExclusive = 0;
 };
 
-struct ResumeDatVideoInfo {
+struct AnalysisCacheVideoInfo {
     int numFrames = 0;
     int32_t selectedLogoIndex = -1;
-    std::vector<ResumeDatScanRange> scanRanges;
+    std::vector<AnalysisCacheScanRange> scanRanges;
     std::vector<uint8_t> logoFrameBytes;
     tstring logoPath;
 };
 
-struct ResumeDatInfo {
+struct AnalysisCacheInfo {
     int64_t srcFileSize = 0;
     int64_t srcWriteTime = 0;
     int requestedServiceId = -1;
@@ -89,7 +90,7 @@ struct ResumeDatInfo {
     bool chapter = false;
     bool pmtCut = false;
     double pmtCutSideRate[2] = {};
-    std::vector<ResumeDatLogoEntry> logoTable;
+    std::vector<AnalysisCacheLogoEntry> logoTable;
     std::vector<uint32_t> detectionLogoIndices;
     std::vector<uint32_t> eraseLogoIndices;
     bool ignoreNoLogo = false;
@@ -110,8 +111,7 @@ struct ResumeDatInfo {
     int64_t totalIntVideoSize = 0;
     int64_t splitterSrcFileSize = 0;
     int noDrcsMapCount = 0;
-    std::vector<ResumeDatVideoInfo> videos;
-    std::vector<uint8_t> chapterExe0Bytes;
+    std::vector<AnalysisCacheVideoInfo> videos;
 };
 
 static bool readUtf8CodePoint(const std::string& value, size_t& offset, uint32_t& codePoint) {
@@ -165,13 +165,13 @@ static void appendUtf8CodePoint(std::string& output, const uint32_t codePoint) {
     }
 }
 
-static tstring resumeDatUtf8ToTString(const std::string& utf8) {
+static tstring analysisCacheUtf8ToTString(const std::string& utf8) {
     tstring output;
     size_t offset = 0;
     while (offset < utf8.size()) {
         uint32_t codePoint = 0;
         if (!readUtf8CodePoint(utf8, offset, codePoint)) {
-            THROW(FormatException, "Resume.datのUTF-8文字列が不正です");
+            THROW(FormatException, "解析キャッシュのUTF-8文字列が不正です");
         }
 #ifdef _MSC_VER
         if (codePoint <= 0xFFFF) {
@@ -188,38 +188,38 @@ static tstring resumeDatUtf8ToTString(const std::string& utf8) {
     return output;
 }
 
-static std::string resumeDatTStringToUtf8(const tstring& value) {
+static std::string analysisCacheTStringToUtf8(const tstring& value) {
 #ifdef _MSC_VER
     std::string output;
     for (size_t index = 0; index < value.size(); index++) {
         const uint32_t first = static_cast<uint16_t>(value[index]);
         if (first == 0) {
-            THROW(FormatException, "Resume.datの文字列にNULが含まれています");
+            THROW(FormatException, "解析キャッシュの文字列にNULが含まれています");
         }
         uint32_t codePoint = first;
         if (first >= 0xD800 && first <= 0xDBFF) {
             if (++index >= value.size()) {
-                THROW(FormatException, "Resume.datのUTF-16文字列が不正です");
+                THROW(FormatException, "解析キャッシュのUTF-16文字列が不正です");
             }
             const uint32_t second = static_cast<uint16_t>(value[index]);
             if (second < 0xDC00 || second > 0xDFFF) {
-                THROW(FormatException, "Resume.datのUTF-16文字列が不正です");
+                THROW(FormatException, "解析キャッシュのUTF-16文字列が不正です");
             }
             codePoint = 0x10000 + ((first - 0xD800) << 10) + (second - 0xDC00);
         } else if (first >= 0xDC00 && first <= 0xDFFF) {
-            THROW(FormatException, "Resume.datのUTF-16文字列が不正です");
+            THROW(FormatException, "解析キャッシュのUTF-16文字列が不正です");
         }
         appendUtf8CodePoint(output, codePoint);
     }
     return output;
 #else
     const std::string output(value.begin(), value.end());
-    (void)resumeDatUtf8ToTString(output); // Reject malformed UTF-8 and embedded NUL.
+    (void)analysisCacheUtf8ToTString(output); // Reject malformed UTF-8 and embedded NUL.
     return output;
 #endif
 }
 
-static bool isSafeResumeDatLogoFilename(const tstring& filename) {
+static bool isSafeAnalysisCacheLogoFilename(const tstring& filename) {
     return !filename.empty() && filename != _T(".") && filename != _T("..")
         && filename.find(static_cast<tchar>(0)) == tstring::npos
         && filename.find(_T('/')) == tstring::npos
@@ -618,7 +618,7 @@ static bool convertUnixTimestampToFileTime(
     return true;
 }
 
-static int64_t getResumeDatFileTime(const tstring& path) {
+static int64_t getAnalysisCacheFileTime(const tstring& path) {
 #ifdef _WIN32
     HANDLE fileHandle = CreateFileW(
         path.c_str(),
@@ -662,16 +662,16 @@ static int64_t getResumeDatFileTime(const tstring& path) {
 #endif
 }
 template<typename T>
-static void writeResumeDatValue(const File& file, const T value) {
+static void writeAnalysisCacheValue(const File& file, const T value) {
     static_assert(std::is_integral<T>::value || std::is_floating_point<T>::value,
-        "Resume.dat fields must be numeric");
-    static_assert(sizeof(T) <= sizeof(uint64_t), "Resume.dat numeric field is too wide");
+        "解析キャッシュ fields must be numeric");
+    static_assert(sizeof(T) <= sizeof(uint64_t), "解析キャッシュ numeric field is too wide");
     uint64_t bits = 0;
     if constexpr (std::is_floating_point<T>::value) {
         static_assert(std::is_same<T, double>::value && sizeof(double) == sizeof(uint64_t)
-            && std::numeric_limits<double>::is_iec559, "Resume.dat requires IEEE754 binary64");
+            && std::numeric_limits<double>::is_iec559, "解析キャッシュ requires IEEE754 binary64");
         if (!std::isfinite(value)) {
-            THROW(FormatException, "Resume.datの浮動小数点値が有限値ではありません");
+            THROW(FormatException, "解析キャッシュの浮動小数点値が有限値ではありません");
         }
         std::memcpy(&bits, &value, sizeof(value));
     } else {
@@ -685,22 +685,22 @@ static void writeResumeDatValue(const File& file, const T value) {
     file.write(MemoryChunk(bytes.data(), bytes.size()));
 }
 
-class ResumeDatReader {
+class AnalysisCacheReader {
 public:
-    ResumeDatReader(const File& file, const int64_t limit) : file_(file), limit_(limit) {
+    AnalysisCacheReader(const File& file, const int64_t limit) : file_(file), limit_(limit) {
         if (limit_ < file_.pos() || limit_ > file_.size()) {
-            THROW(FormatException, "Resume.datの読み取り範囲が不正です");
+            THROW(FormatException, "解析キャッシュの読み取り範囲が不正です");
         }
     }
 
     size_t read(MemoryChunk chunk) const {
         const int64_t remaining = limit_ - file_.pos();
         if (remaining < 0 || static_cast<uint64_t>(chunk.length) > static_cast<uint64_t>(remaining)) {
-            THROW(FormatException, "Resume.datの読み取り範囲を超えました");
+            THROW(FormatException, "解析キャッシュの読み取り範囲を超えました");
         }
         const size_t bytesRead = file_.read(chunk);
         if (bytesRead != chunk.length) {
-            THROW(FormatException, "Resume.datが途中で終わっています");
+            THROW(FormatException, "解析キャッシュが途中で終わっています");
         }
         return bytesRead;
     }
@@ -708,8 +708,8 @@ public:
     template<typename T>
     T readValue() const {
         static_assert(std::is_integral<T>::value || std::is_floating_point<T>::value,
-            "Resume.dat fields must be numeric");
-        static_assert(sizeof(T) <= sizeof(uint64_t), "Resume.dat numeric field is too wide");
+            "解析キャッシュ fields must be numeric");
+        static_assert(sizeof(T) <= sizeof(uint64_t), "解析キャッシュ numeric field is too wide");
         std::array<uint8_t, sizeof(T)> bytes = {};
         read(MemoryChunk(bytes.data(), bytes.size()));
         uint64_t bits = 0;
@@ -718,11 +718,11 @@ public:
         }
         if constexpr (std::is_floating_point<T>::value) {
             static_assert(std::is_same<T, double>::value && sizeof(double) == sizeof(uint64_t)
-                && std::numeric_limits<double>::is_iec559, "Resume.dat requires IEEE754 binary64");
+                && std::numeric_limits<double>::is_iec559, "解析キャッシュ requires IEEE754 binary64");
             T value = 0;
             std::memcpy(&value, &bits, sizeof(value));
             if (!std::isfinite(value)) {
-                THROW(FormatException, "Resume.datの浮動小数点値が有限値ではありません");
+                THROW(FormatException, "解析キャッシュの浮動小数点値が有限値ではありません");
             }
             return value;
         } else {
@@ -747,65 +747,65 @@ private:
     int64_t limit_;
 };
 
-static int64_t getResumeDatRemainingBytes(const ResumeDatReader& reader) {
+static int64_t getAnalysisCacheRemainingBytes(const AnalysisCacheReader& reader) {
     const int64_t remaining = reader.size() - reader.pos();
     if (remaining < 0) {
-        THROW(FormatException, "Resume.datの読み取り位置が不正です");
+        THROW(FormatException, "解析キャッシュの読み取り位置が不正です");
     }
     return remaining;
 }
 
-static bool readResumeDatBool(const ResumeDatReader& reader) {
+static bool readAnalysisCacheBool(const AnalysisCacheReader& reader) {
     const uint8_t value = reader.readValue<uint8_t>();
     if (value > 1) {
-        THROW(FormatException, "Resume.datの真偽値が不正です");
+        THROW(FormatException, "解析キャッシュの真偽値が不正です");
     }
     return value != 0;
 }
 
-static tstring readResumeDatTString(const ResumeDatReader& reader) {
+static tstring readAnalysisCacheTString(const AnalysisCacheReader& reader) {
     const uint32_t byteCount = reader.readValue<uint32_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
-    if (byteCount > MAX_RESUME_DAT_STRING_SIZE || static_cast<uint64_t>(byteCount) > static_cast<uint64_t>(remaining)) {
-        THROW(FormatException, "Resume.datのUTF-8文字列長が不正です");
+    const int64_t remaining = getAnalysisCacheRemainingBytes(reader);
+    if (byteCount > MAX_ANALYSIS_CACHE_STRING_SIZE || static_cast<uint64_t>(byteCount) > static_cast<uint64_t>(remaining)) {
+        THROW(FormatException, "解析キャッシュのUTF-8文字列長が不正です");
     }
     std::vector<uint8_t> bytes(static_cast<size_t>(byteCount));
     if (!bytes.empty()) reader.read(MemoryChunk(bytes.data(), bytes.size()));
-    return resumeDatUtf8ToTString(std::string(bytes.begin(), bytes.end()));
+    return analysisCacheUtf8ToTString(std::string(bytes.begin(), bytes.end()));
 }
 
-static void writeResumeDatTString(const File& file, const tstring& value) {
-    const std::string utf8 = resumeDatTStringToUtf8(value);
-    if (utf8.size() > static_cast<size_t>(MAX_RESUME_DAT_STRING_SIZE)) {
-        THROW(FormatException, "Resume.datのUTF-8文字列長が上限を超えています");
+static void writeAnalysisCacheTString(const File& file, const tstring& value) {
+    const std::string utf8 = analysisCacheTStringToUtf8(value);
+    if (utf8.size() > static_cast<size_t>(MAX_ANALYSIS_CACHE_STRING_SIZE)) {
+        THROW(FormatException, "解析キャッシュのUTF-8文字列長が上限を超えています");
     }
-    writeResumeDatValue(file, static_cast<uint32_t>(utf8.size()));
+    writeAnalysisCacheValue(file, static_cast<uint32_t>(utf8.size()));
     if (!utf8.empty()) {
         file.write(MemoryChunk(reinterpret_cast<uint8_t*>(const_cast<char*>(utf8.data())), utf8.size()));
     }
 }
 
-static bool resumeDatPathEquals(const tstring& left, const tstring& right, const bool caseInsensitive);
+static bool analysisCachePathEquals(const tstring& left, const tstring& right, const bool caseInsensitive);
 
-static std::vector<ResumeDatLogoEntry> readResumeDatLogoTable(const ResumeDatReader& reader) {
+static std::vector<AnalysisCacheLogoEntry> readAnalysisCacheLogoTable(const AnalysisCacheReader& reader) {
     const uint32_t count = reader.readValue<uint32_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
+    const int64_t remaining = getAnalysisCacheRemainingBytes(reader);
     constexpr int64_t MIN_LOGO_TABLE_ENTRY_SIZE = sizeof(uint32_t) + 1 + 32;
-    if (count > MAX_RESUME_DAT_LOGO_TABLE_COUNT
+    if (count > MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT
         || count > static_cast<uint64_t>(remaining / MIN_LOGO_TABLE_ENTRY_SIZE)) {
-        THROW(FormatException, "Resume.datのロゴテーブル数が不正です");
+        THROW(FormatException, "解析キャッシュのロゴテーブル数が不正です");
     }
-    std::vector<ResumeDatLogoEntry> entries;
+    std::vector<AnalysisCacheLogoEntry> entries;
     entries.reserve(static_cast<size_t>(count));
     for (uint32_t index = 0; index < count; index++) {
-        ResumeDatLogoEntry entry;
-        entry.filename = readResumeDatTString(reader);
-        if (!isSafeResumeDatLogoFilename(entry.filename)) {
-            THROW(FormatException, "Resume.datのロゴbasenameが不正です");
+        AnalysisCacheLogoEntry entry;
+        entry.filename = readAnalysisCacheTString(reader);
+        if (!isSafeAnalysisCacheLogoFilename(entry.filename)) {
+            THROW(FormatException, "解析キャッシュのロゴbasenameが不正です");
         }
         for (const auto& previous : entries) {
-            if (resumeDatPathEquals(entry.filename, previous.filename, true)) {
-                THROW(FormatException, "Resume.datのロゴbasenameが重複しています");
+            if (analysisCachePathEquals(entry.filename, previous.filename, true)) {
+                THROW(FormatException, "解析キャッシュのロゴbasenameが重複しています");
             }
         }
         reader.read(MemoryChunk(entry.sha256.data(), entry.sha256.size()));
@@ -814,149 +814,134 @@ static std::vector<ResumeDatLogoEntry> readResumeDatLogoTable(const ResumeDatRea
     return entries;
 }
 
-static void writeResumeDatLogoTable(const File& file, const std::vector<ResumeDatLogoEntry>& entries) {
-    if (entries.size() > static_cast<size_t>(MAX_RESUME_DAT_LOGO_TABLE_COUNT)) {
-        THROW(FormatException, "Resume.datのロゴテーブル数が上限を超えています");
+static void writeAnalysisCacheLogoTable(const File& file, const std::vector<AnalysisCacheLogoEntry>& entries) {
+    if (entries.size() > static_cast<size_t>(MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT)) {
+        THROW(FormatException, "解析キャッシュのロゴテーブル数が上限を超えています");
     }
-    writeResumeDatValue(file, static_cast<uint32_t>(entries.size()));
+    writeAnalysisCacheValue(file, static_cast<uint32_t>(entries.size()));
     for (size_t index = 0; index < entries.size(); index++) {
         const auto& entry = entries[index];
-        if (!isSafeResumeDatLogoFilename(entry.filename)) {
-            THROW(FormatException, "Resume.datに保存するロゴbasenameが不正です");
+        if (!isSafeAnalysisCacheLogoFilename(entry.filename)) {
+            THROW(FormatException, "解析キャッシュに保存するロゴbasenameが不正です");
         }
         for (size_t previous = 0; previous < index; previous++) {
-            if (resumeDatPathEquals(entry.filename, entries[previous].filename, true)) {
-                THROW(FormatException, "Resume.datに保存するロゴbasenameが重複しています");
+            if (analysisCachePathEquals(entry.filename, entries[previous].filename, true)) {
+                THROW(FormatException, "解析キャッシュに保存するロゴbasenameが重複しています");
             }
         }
-        writeResumeDatTString(file, entry.filename);
+        writeAnalysisCacheTString(file, entry.filename);
         file.write(MemoryChunk(const_cast<uint8_t*>(entry.sha256.data()), entry.sha256.size()));
     }
 }
 
-static std::vector<uint32_t> readResumeDatLogoIndices(
-    const ResumeDatReader& reader, const size_t logoTableSize, const TCHAR* const fieldName) {
+static std::vector<uint32_t> readAnalysisCacheLogoIndices(
+    const AnalysisCacheReader& reader, const size_t logoTableSize, const TCHAR* const fieldName) {
     const uint32_t count = reader.readValue<uint32_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
-    if (count > MAX_RESUME_DAT_LOGO_COUNT
+    const int64_t remaining = getAnalysisCacheRemainingBytes(reader);
+    if (count > MAX_ANALYSIS_CACHE_LOGO_COUNT
         || count > static_cast<uint64_t>(remaining / static_cast<int64_t>(sizeof(uint32_t)))) {
-        THROWF(FormatException, "Resume.datの%sロゴ数が不正です", fieldName);
+        THROWF(FormatException, "解析キャッシュの%sロゴ数が不正です", fieldName);
     }
     std::vector<uint32_t> indices;
     indices.reserve(static_cast<size_t>(count));
     for (uint32_t offset = 0; offset < count; offset++) {
         const uint32_t index = reader.readValue<uint32_t>();
         if (index >= logoTableSize || std::find(indices.begin(), indices.end(), index) != indices.end()) {
-            THROWF(FormatException, "Resume.datの%sロゴindexが不正です", fieldName);
+            THROWF(FormatException, "解析キャッシュの%sロゴindexが不正です", fieldName);
         }
         indices.push_back(index);
     }
     return indices;
 }
 
-static void writeResumeDatLogoIndices(
+static void writeAnalysisCacheLogoIndices(
     const File& file, const std::vector<uint32_t>& indices, const size_t logoTableSize, const TCHAR* const fieldName) {
-    if (indices.size() > static_cast<size_t>(MAX_RESUME_DAT_LOGO_COUNT)) {
-        THROWF(FormatException, "Resume.datに保存する%sロゴ数が上限を超えています", fieldName);
+    if (indices.size() > static_cast<size_t>(MAX_ANALYSIS_CACHE_LOGO_COUNT)) {
+        THROWF(FormatException, "解析キャッシュに保存する%sロゴ数が上限を超えています", fieldName);
     }
-    writeResumeDatValue(file, static_cast<uint32_t>(indices.size()));
+    writeAnalysisCacheValue(file, static_cast<uint32_t>(indices.size()));
     for (size_t offset = 0; offset < indices.size(); offset++) {
         const uint32_t index = indices[offset];
         if (index >= logoTableSize
             || std::find(indices.begin(), indices.begin() + offset, index) != indices.begin() + offset) {
-            THROWF(FormatException, "Resume.datに保存する%sロゴindexが不正です", fieldName);
+            THROWF(FormatException, "解析キャッシュに保存する%sロゴindexが不正です", fieldName);
         }
-        writeResumeDatValue(file, index);
+        writeAnalysisCacheValue(file, index);
     }
 }
 
-static std::vector<ResumeDatScanRange> readResumeDatScanRanges(
-    const ResumeDatReader& reader, const int32_t numFrames, const int32_t selectedLogoIndex) {
+static std::vector<AnalysisCacheScanRange> readAnalysisCacheScanRanges(
+    const AnalysisCacheReader& reader, const int32_t numFrames, const int32_t selectedLogoIndex) {
     const uint32_t count = reader.readValue<uint32_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
+    const int64_t remaining = getAnalysisCacheRemainingBytes(reader);
     if (count > static_cast<uint32_t>(numFrames)
         || count > static_cast<uint64_t>(remaining / (sizeof(int32_t) * 2))
         || (selectedLogoIndex < 0 && count != 0)) {
-        THROW(FormatException, "Resume.datのロゴ走査範囲数が不正です");
+        THROW(FormatException, "解析キャッシュのロゴ走査範囲数が不正です");
     }
-    std::vector<ResumeDatScanRange> ranges;
+    std::vector<AnalysisCacheScanRange> ranges;
     ranges.reserve(static_cast<size_t>(count));
     for (uint32_t index = 0; index < count; index++) {
-        ResumeDatScanRange range;
+        AnalysisCacheScanRange range;
         range.start = reader.readValue<int32_t>();
         range.endExclusive = reader.readValue<int32_t>();
         if (range.start < 0 || range.start >= range.endExclusive || range.endExclusive > numFrames
             || (!ranges.empty() && range.start < ranges.back().endExclusive)) {
-            THROW(FormatException, "Resume.datのロゴ走査範囲が不正または重複しています");
+            THROW(FormatException, "解析キャッシュのロゴ走査範囲が不正または重複しています");
         }
         ranges.push_back(range);
     }
     return ranges;
 }
 
-static void writeResumeDatScanRanges(
-    const File& file, const std::vector<ResumeDatScanRange>& ranges,
+static void writeAnalysisCacheScanRanges(
+    const File& file, const std::vector<AnalysisCacheScanRange>& ranges,
     const int32_t numFrames, const int32_t selectedLogoIndex) {
     if (ranges.size() > static_cast<size_t>(numFrames)
         || (selectedLogoIndex < 0 && !ranges.empty())) {
-        THROW(FormatException, "Resume.datに保存するロゴ走査範囲数が不正です");
+        THROW(FormatException, "解析キャッシュに保存するロゴ走査範囲数が不正です");
     }
-    writeResumeDatValue(file, static_cast<uint32_t>(ranges.size()));
+    writeAnalysisCacheValue(file, static_cast<uint32_t>(ranges.size()));
     for (size_t index = 0; index < ranges.size(); index++) {
         const auto& range = ranges[index];
         if (range.start < 0 || range.start >= range.endExclusive || range.endExclusive > numFrames
             || (index > 0 && range.start < ranges[index - 1].endExclusive)) {
-            THROW(FormatException, "Resume.datに保存するロゴ走査範囲が不正または重複しています");
+            THROW(FormatException, "解析キャッシュに保存するロゴ走査範囲が不正または重複しています");
         }
-        writeResumeDatValue(file, range.start);
-        writeResumeDatValue(file, range.endExclusive);
+        writeAnalysisCacheValue(file, range.start);
+        writeAnalysisCacheValue(file, range.endExclusive);
     }
 }
 
-static std::vector<uint8_t> readResumeDatLogoFrameBytes(const ResumeDatReader& reader) {
+static std::vector<uint8_t> readAnalysisCacheLogoFrameBytes(const AnalysisCacheReader& reader) {
     const uint64_t byteCount = reader.readValue<uint64_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
-    if (byteCount > static_cast<uint64_t>(MAX_RESUME_DAT_PAYLOAD_SIZE)
+    const int64_t remaining = getAnalysisCacheRemainingBytes(reader);
+    if (byteCount > static_cast<uint64_t>(MAX_ANALYSIS_CACHE_PAYLOAD_SIZE)
         || byteCount > static_cast<uint64_t>(remaining)) {
-        THROW(FormatException, "Resume.datのLogoFrameサイズが不正です");
+        THROW(FormatException, "解析キャッシュのLogoFrameサイズが不正です");
     }
     std::vector<uint8_t> bytes(static_cast<size_t>(byteCount));
     if (!bytes.empty()) reader.read(MemoryChunk(bytes.data(), bytes.size()));
     return bytes;
 }
 
-static void skipResumeDatChapterExe0Bytes(const ResumeDatReader& reader) {
-    uint64_t byteCount = reader.readValue<uint64_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
-    if (byteCount > static_cast<uint64_t>(MAX_RESUME_DAT_PAYLOAD_SIZE)
-        || byteCount > static_cast<uint64_t>(remaining)) {
-        THROW(FormatException, "Resume.datのchapter_exe0 payloadサイズが不正です");
+static void writeAnalysisCacheLogoFrameBytes(const File& file, const std::vector<uint8_t>& bytes) {
+    if (bytes.size() > static_cast<size_t>(MAX_ANALYSIS_CACHE_PAYLOAD_SIZE)) {
+        THROW(FormatException, "解析キャッシュに保存するLogoFrameサイズが上限を超えています");
     }
-    std::array<uint8_t, 4096> buffer = {};
-    while (byteCount > 0) {
-        const size_t chunkSize = static_cast<size_t>(std::min<uint64_t>(byteCount, buffer.size()));
-        reader.read(MemoryChunk(buffer.data(), chunkSize));
-        byteCount -= chunkSize;
-    }
-}
-
-static void writeResumeDatLogoFrameBytes(const File& file, const std::vector<uint8_t>& bytes) {
-    if (bytes.size() > static_cast<size_t>(MAX_RESUME_DAT_PAYLOAD_SIZE)) {
-        THROW(FormatException, "Resume.datに保存するLogoFrameサイズが上限を超えています");
-    }
-    writeResumeDatValue(file, static_cast<uint64_t>(bytes.size()));
+    writeAnalysisCacheValue(file, static_cast<uint64_t>(bytes.size()));
     if (!bytes.empty()) {
         file.write(MemoryChunk(const_cast<uint8_t*>(bytes.data()), bytes.size()));
     }
 }
 
-static ResumeDatInfo readResumeDatHeader(const ResumeDatReader& reader) {
+static AnalysisCacheInfo readAnalysisCacheHeader(const AnalysisCacheReader& reader) {
     const int32_t version = reader.readValue<int32_t>();
-    if (version != RESUME_MANIFEST_VERSION) {
-        THROWF(FormatException, "Resume.dat形式のバージョンが未対応です: %d", version);
+    if (version != ANALYSIS_CACHE_VERSION) {
+        THROWF(FormatException, "解析キャッシュ形式のバージョンが未対応です: %d", version);
     }
 
-    ResumeDatInfo info;
+    AnalysisCacheInfo info;
     info.srcFileSize = reader.readValue<int64_t>();
     info.srcWriteTime = reader.readValue<int64_t>();
     info.requestedServiceId = reader.readValue<int32_t>();
@@ -966,21 +951,21 @@ static ResumeDatInfo readResumeDatHeader(const ResumeDatReader& reader) {
     info.numScramblePackets = reader.readValue<int64_t>();
     info.totalIntVideoSize = reader.readValue<int64_t>();
 
-    info.captionsParsed = readResumeDatBool(reader);
+    info.captionsParsed = readAnalysisCacheBool(reader);
     info.noDrcsMapCount = reader.readValue<int32_t>();
     if (info.noDrcsMapCount < 0) {
-        THROW(FormatException, "Resume.datのDRCS未登録数が不正です");
+        THROW(FormatException, "解析キャッシュのDRCS未登録数が不正です");
     }
-    info.tsreplace = readResumeDatBool(reader);
-    info.chapter = readResumeDatBool(reader);
-    info.pmtCut = readResumeDatBool(reader);
+    info.tsreplace = readAnalysisCacheBool(reader);
+    info.chapter = readAnalysisCacheBool(reader);
+    info.pmtCut = readAnalysisCacheBool(reader);
     info.pmtCutSideRate[0] = reader.readValue<double>();
     info.pmtCutSideRate[1] = reader.readValue<double>();
 
-    info.ignoreNoLogo = readResumeDatBool(reader);
-    info.noLogoInCM = readResumeDatBool(reader);
-    info.noDelogo = readResumeDatBool(reader);
-    info.looseLogoDetection = readResumeDatBool(reader);
+    info.ignoreNoLogo = readAnalysisCacheBool(reader);
+    info.noLogoInCM = readAnalysisCacheBool(reader);
+    info.noDelogo = readAnalysisCacheBool(reader);
+    info.looseLogoDetection = readAnalysisCacheBool(reader);
     info.autoLogoDetect = reader.readValue<int32_t>();
     info.autoLogoDetectSearchFrames = reader.readValue<int32_t>();
     info.autoLogoDetectDivX = reader.readValue<int32_t>();
@@ -990,115 +975,107 @@ static ResumeDatInfo readResumeDatHeader(const ResumeDatReader& reader) {
     info.autoLogoDetectMarginX = reader.readValue<int32_t>();
     info.autoLogoDetectMarginY = reader.readValue<int32_t>();
 
-    info.logoTable = readResumeDatLogoTable(reader);
-    info.detectionLogoIndices = readResumeDatLogoIndices(reader, info.logoTable.size(), _T("検出候補"));
-    info.eraseLogoIndices = readResumeDatLogoIndices(reader, info.logoTable.size(), _T("消去候補"));
+    info.logoTable = readAnalysisCacheLogoTable(reader);
+    info.detectionLogoIndices = readAnalysisCacheLogoIndices(reader, info.logoTable.size(), _T("検出候補"));
+    info.eraseLogoIndices = readAnalysisCacheLogoIndices(reader, info.logoTable.size(), _T("消去候補"));
 
     const uint32_t videoCount = reader.readValue<uint32_t>();
-    const int64_t remaining = getResumeDatRemainingBytes(reader);
-    if (videoCount > MAX_RESUME_DAT_VIDEO_COUNT
-        || videoCount > static_cast<uint64_t>(remaining / RESUME_DAT_VIDEO_RECORD_MIN_SIZE)) {
-        THROW(FormatException, "Resume.datの映像数が不正です");
+    const int64_t remaining = getAnalysisCacheRemainingBytes(reader);
+    if (videoCount > MAX_ANALYSIS_CACHE_VIDEO_COUNT
+        || videoCount > static_cast<uint64_t>(remaining / ANALYSIS_CACHE_VIDEO_RECORD_MIN_SIZE)) {
+        THROW(FormatException, "解析キャッシュの映像数が不正です");
     }
     info.videos.resize(static_cast<size_t>(videoCount));
     return info;
 }
 
-static ResumeDatInfo readResumeDatManifest(const tstring& path) {
+static AnalysisCacheInfo readAnalysisCacheManifest(const tstring& path) {
     File file(path, _T("rb"));
     const int64_t fileSize = file.size();
-    ResumeDatReader reader(file, fileSize);
-    ResumeDatInfo info = readResumeDatHeader(reader);
+    AnalysisCacheReader reader(file, fileSize);
+    AnalysisCacheInfo info = readAnalysisCacheHeader(reader);
     for (auto& video : info.videos) {
         video.numFrames = reader.readValue<int32_t>();
         if (video.numFrames < 0) {
-            THROW(FormatException, "Resume.datのフレーム数が不正です");
+            THROW(FormatException, "解析キャッシュのフレーム数が不正です");
         }
         video.selectedLogoIndex = reader.readValue<int32_t>();
         if (video.selectedLogoIndex < -1
             || (video.selectedLogoIndex >= 0 && static_cast<size_t>(video.selectedLogoIndex) >= info.logoTable.size())) {
-            THROW(FormatException, "Resume.datの選択ロゴindexが不正です");
+            THROW(FormatException, "解析キャッシュの選択ロゴindexが不正です");
         }
-        video.scanRanges = readResumeDatScanRanges(reader, video.numFrames, video.selectedLogoIndex);
-        video.logoFrameBytes = readResumeDatLogoFrameBytes(reader);
+        video.scanRanges = readAnalysisCacheScanRanges(reader, video.numFrames, video.selectedLogoIndex);
+        video.logoFrameBytes = readAnalysisCacheLogoFrameBytes(reader);
         if ((video.selectedLogoIndex < 0 && !video.logoFrameBytes.empty())
             || (video.selectedLogoIndex >= 0 && video.logoFrameBytes.empty())) {
-            THROW(FormatException, "Resume.datの選択ロゴとLogoFrameの組み合わせが不正です");
+            THROW(FormatException, "解析キャッシュの選択ロゴとLogoFrameの組み合わせが不正です");
         }
     }
-    skipResumeDatChapterExe0Bytes(reader);
     if (reader.pos() != fileSize || file.size() != fileSize) {
-        THROW(FormatException, "Resume.datに未解釈データがあるか、読み込み中にファイルサイズが変化しました");
+        THROW(FormatException, "解析キャッシュに未解釈データがあるか、読み込み中にファイルサイズが変化しました");
     }
     return info;
 }
 
-static void writeResumeDatInfo(const File& file, const ResumeDatInfo& info) {
+static void writeAnalysisCacheInfo(const File& file, const AnalysisCacheInfo& info) {
     static_assert(sizeof(double) == sizeof(uint64_t) && std::numeric_limits<double>::is_iec559,
-        "Resume.dat requires IEEE754 binary64");
-    if (info.videos.size() > static_cast<size_t>(MAX_RESUME_DAT_VIDEO_COUNT)
+        "解析キャッシュ requires IEEE754 binary64");
+    if (info.videos.size() > static_cast<size_t>(MAX_ANALYSIS_CACHE_VIDEO_COUNT)
         || info.noDrcsMapCount < 0) {
-        THROW(FormatException, "Resume.datの映像数またはDRCS未登録数が不正です");
+        THROW(FormatException, "解析キャッシュの映像数またはDRCS未登録数が不正です");
     }
-    writeResumeDatValue(file, static_cast<int32_t>(RESUME_MANIFEST_VERSION));
-    writeResumeDatValue(file, info.srcFileSize);
-    writeResumeDatValue(file, info.srcWriteTime);
-    writeResumeDatValue(file, static_cast<int32_t>(info.requestedServiceId));
-    writeResumeDatValue(file, static_cast<int32_t>(info.serviceId));
-    writeResumeDatValue(file, info.splitterSrcFileSize);
-    writeResumeDatValue(file, info.numTotalPackets);
-    writeResumeDatValue(file, info.numScramblePackets);
-    writeResumeDatValue(file, info.totalIntVideoSize);
+    writeAnalysisCacheValue(file, static_cast<int32_t>(ANALYSIS_CACHE_VERSION));
+    writeAnalysisCacheValue(file, info.srcFileSize);
+    writeAnalysisCacheValue(file, info.srcWriteTime);
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.requestedServiceId));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.serviceId));
+    writeAnalysisCacheValue(file, info.splitterSrcFileSize);
+    writeAnalysisCacheValue(file, info.numTotalPackets);
+    writeAnalysisCacheValue(file, info.numScramblePackets);
+    writeAnalysisCacheValue(file, info.totalIntVideoSize);
 
-    writeResumeDatValue(file, static_cast<uint8_t>(info.captionsParsed ? 1 : 0));
-    writeResumeDatValue(file, static_cast<int32_t>(info.noDrcsMapCount));
-    writeResumeDatValue(file, static_cast<uint8_t>(info.tsreplace ? 1 : 0));
-    writeResumeDatValue(file, static_cast<uint8_t>(info.chapter ? 1 : 0));
-    writeResumeDatValue(file, static_cast<uint8_t>(info.pmtCut ? 1 : 0));
-    writeResumeDatValue(file, info.pmtCutSideRate[0]);
-    writeResumeDatValue(file, info.pmtCutSideRate[1]);
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.captionsParsed ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.noDrcsMapCount));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.tsreplace ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.chapter ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.pmtCut ? 1 : 0));
+    writeAnalysisCacheValue(file, info.pmtCutSideRate[0]);
+    writeAnalysisCacheValue(file, info.pmtCutSideRate[1]);
 
-    writeResumeDatValue(file, static_cast<uint8_t>(info.ignoreNoLogo ? 1 : 0));
-    writeResumeDatValue(file, static_cast<uint8_t>(info.noLogoInCM ? 1 : 0));
-    writeResumeDatValue(file, static_cast<uint8_t>(info.noDelogo ? 1 : 0));
-    writeResumeDatValue(file, static_cast<uint8_t>(info.looseLogoDetection ? 1 : 0));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetect));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectSearchFrames));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectDivX));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectDivY));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectBlockSize));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectThreshold));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectMarginX));
-    writeResumeDatValue(file, static_cast<int32_t>(info.autoLogoDetectMarginY));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.ignoreNoLogo ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.noLogoInCM ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.noDelogo ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<uint8_t>(info.looseLogoDetection ? 1 : 0));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetect));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectSearchFrames));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectDivX));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectDivY));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectBlockSize));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectThreshold));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectMarginX));
+    writeAnalysisCacheValue(file, static_cast<int32_t>(info.autoLogoDetectMarginY));
 
-    writeResumeDatLogoTable(file, info.logoTable);
-    writeResumeDatLogoIndices(file, info.detectionLogoIndices, info.logoTable.size(), _T("検出候補"));
-    writeResumeDatLogoIndices(file, info.eraseLogoIndices, info.logoTable.size(), _T("消去候補"));
-    writeResumeDatValue(file, static_cast<uint32_t>(info.videos.size()));
+    writeAnalysisCacheLogoTable(file, info.logoTable);
+    writeAnalysisCacheLogoIndices(file, info.detectionLogoIndices, info.logoTable.size(), _T("検出候補"));
+    writeAnalysisCacheLogoIndices(file, info.eraseLogoIndices, info.logoTable.size(), _T("消去候補"));
+    writeAnalysisCacheValue(file, static_cast<uint32_t>(info.videos.size()));
     for (const auto& video : info.videos) {
         if (video.numFrames < 0 || video.selectedLogoIndex < -1
             || (video.selectedLogoIndex >= 0 && static_cast<size_t>(video.selectedLogoIndex) >= info.logoTable.size())) {
-            THROW(FormatException, "Resume.datに保存するフレーム数または選択ロゴindexが不正です");
+            THROW(FormatException, "解析キャッシュに保存するフレーム数または選択ロゴindexが不正です");
         }
         if ((video.selectedLogoIndex < 0 && !video.logoFrameBytes.empty())
             || (video.selectedLogoIndex >= 0 && video.logoFrameBytes.empty())) {
-            THROW(FormatException, "Resume.datに保存する選択ロゴとLogoFrameの組み合わせが不正です");
+            THROW(FormatException, "解析キャッシュに保存する選択ロゴとLogoFrameの組み合わせが不正です");
         }
-        writeResumeDatValue(file, static_cast<int32_t>(video.numFrames));
-        writeResumeDatValue(file, video.selectedLogoIndex);
-        writeResumeDatScanRanges(file, video.scanRanges, video.numFrames, video.selectedLogoIndex);
-        writeResumeDatLogoFrameBytes(file, video.logoFrameBytes);
-    }
-    if (info.chapterExe0Bytes.size() > static_cast<size_t>(MAX_RESUME_DAT_PAYLOAD_SIZE)) {
-        THROW(FormatException, "Resume.datに保存するchapter_exe0.txtサイズが上限を超えています");
-    }
-    writeResumeDatValue(file, static_cast<uint64_t>(info.chapterExe0Bytes.size()));
-    if (!info.chapterExe0Bytes.empty()) {
-        file.write(MemoryChunk(const_cast<uint8_t*>(info.chapterExe0Bytes.data()), info.chapterExe0Bytes.size()));
+        writeAnalysisCacheValue(file, static_cast<int32_t>(video.numFrames));
+        writeAnalysisCacheValue(file, video.selectedLogoIndex);
+        writeAnalysisCacheScanRanges(file, video.scanRanges, video.numFrames, video.selectedLogoIndex);
+        writeAnalysisCacheLogoFrameBytes(file, video.logoFrameBytes);
     }
 }
 
-static tstring getResumeDatFilename(const tstring& path) {
+static tstring getAnalysisCacheFilename(const tstring& path) {
     if (path.empty()) return tstring();
     const auto filename = std::filesystem::path(path).filename().native();
     if (filename.empty() || filename == _T(".") || filename == _T("..")
@@ -1106,41 +1083,26 @@ static tstring getResumeDatFilename(const tstring& path) {
         || filename.find(_T('/')) != tstring::npos
         || filename.find(static_cast<tchar>(92)) != tstring::npos
         || filename.find(_T(':')) != tstring::npos) {
-        THROW(FormatException, "Resume.datに保存するロゴbasenameが不正です");
+        THROW(FormatException, "解析キャッシュに保存するロゴbasenameが不正です");
     }
     return filename;
 }
 
-static std::vector<uint8_t> loadResumeDatLogoFrame(const tstring& path) {
+static std::vector<uint8_t> loadAnalysisCacheLogoFrame(const tstring& path) {
     if (!File::exists(path)) return {};
     File input(path, _T("rb"));
     const int64_t byteCount = input.size();
-    if (byteCount <= 0 || byteCount > MAX_RESUME_DAT_PAYLOAD_SIZE) {
-        THROW(FormatException, "Resume.datに保存するLogoFrameサイズが不正です");
+    if (byteCount <= 0 || byteCount > MAX_ANALYSIS_CACHE_PAYLOAD_SIZE) {
+        THROW(FormatException, "解析キャッシュに保存するLogoFrameサイズが不正です");
     }
     std::vector<uint8_t> bytes(static_cast<size_t>(byteCount));
     if (input.read(MemoryChunk(bytes.data(), bytes.size())) != bytes.size()) {
-        THROW(IOException, "Resume.datに保存するLogoFrameを読み込めません");
+        THROW(IOException, "解析キャッシュに保存するLogoFrameを読み込めません");
     }
     return bytes;
 }
 
-static std::vector<uint8_t> loadResumeDatChapterExe0(const tstring& path) {
-    if (!File::exists(path)) return {};
-    File input(path, _T("rb"));
-    const int64_t byteCount = input.size();
-    if (byteCount < 0 || byteCount > MAX_RESUME_DAT_PAYLOAD_SIZE) {
-        THROW(FormatException, "Resume.datに保存するchapter_exe0.txtサイズが不正です");
-    }
-    if (byteCount == 0) return {};
-    std::vector<uint8_t> bytes(static_cast<size_t>(byteCount));
-    if (input.read(MemoryChunk(bytes.data(), bytes.size())) != bytes.size()) {
-        THROW(IOException, "Resume.datに保存するchapter_exe0.txtを読み込めません");
-    }
-    return bytes;
-}
-
-static void writeResumeDatManifest(
+static void writeAnalysisCacheManifest(
     const File& file,
     const ConfigWrapper& setting,
     StreamReformInfo& reformInfo,
@@ -1152,11 +1114,11 @@ static void writeResumeDatManifest(
     const int64_t srcFileSize,
     const int noDrcsMapCount,
     const bool captionsParsed) {
-    ResumeDatInfo info;
+    AnalysisCacheInfo info;
     const auto pmtCutSideRate = setting.getPmtCutSideRate();
     const auto srcPath = setting.getSrcFileOriginalPath();
     info.srcFileSize = srcFileSize;
-    info.srcWriteTime = getResumeDatFileTime(srcPath);
+    info.srcWriteTime = getAnalysisCacheFileTime(srcPath);
     info.requestedServiceId = setting.getServiceId();
     info.captionsParsed = captionsParsed;
     info.tsreplace = setting.getFormat() == FORMAT_TSREPLACE;
@@ -1186,12 +1148,12 @@ static void writeResumeDatManifest(
     std::vector<std::vector<tstring>> logoPathsByEntry;
     auto addLogoEntry = [&](const tstring& path, const tstring& filename,
         const logo::LogoLoadHash& loadedHash) -> uint32_t {
-        if (!loadedHash.available || !isSafeResumeDatLogoFilename(filename)) {
-            THROW(FormatException, "Resume.datに保存するロゴbasenameまたはLogoData::Load hashが不正です");
+        if (!loadedHash.available || !isSafeAnalysisCacheLogoFilename(filename)) {
+            THROW(FormatException, "解析キャッシュに保存するロゴbasenameまたはLogoData::Load hashが不正です");
         }
         for (uint32_t index = 0; index < info.logoTable.size(); index++) {
             auto& entry = info.logoTable[index];
-            if (!resumeDatPathEquals(entry.filename, filename, true)) continue;
+            if (!analysisCachePathEquals(entry.filename, filename, true)) continue;
             if (entry.sha256 != loadedHash.sha256) {
                 THROW(FormatException, "同じロゴbasenameが複数のLogoData::Load内容を参照しています");
             }
@@ -1201,10 +1163,10 @@ static void writeResumeDatManifest(
             }
             return index;
         }
-        if (info.logoTable.size() >= static_cast<size_t>(MAX_RESUME_DAT_LOGO_TABLE_COUNT)) {
-            THROW(FormatException, "Resume.datのロゴテーブル数が上限を超えています");
+        if (info.logoTable.size() >= static_cast<size_t>(MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT)) {
+            THROW(FormatException, "解析キャッシュのロゴテーブル数が上限を超えています");
         }
-        ResumeDatLogoEntry entry;
+        AnalysisCacheLogoEntry entry;
         entry.filename = filename;
         entry.sha256 = loadedHash.sha256;
         info.logoTable.push_back(std::move(entry));
@@ -1216,11 +1178,11 @@ static void writeResumeDatManifest(
     const auto& erasePaths = setting.getEraseLogoPath();
     const size_t expectedLoadedHashCount = detectionPaths.size() + erasePaths.size();
     if (cmanalyze.size() != static_cast<size_t>(reformInfo.getNumVideoFile())) {
-        THROW(FormatException, "Resume.datの解析済み映像数が一致しません");
+        THROW(FormatException, "解析キャッシュの解析済み映像数が一致しません");
     }
     bool haveCandidateHashes = false;
     for (const auto& cma : cmanalyze) {
-        if (!cma->didAttemptResumeDatLogoAnalysis()) continue;
+        if (!cma->didAttemptAnalysisCacheLogoAnalysis()) continue;
         const auto& hashes = cma->getLogoLoadHashes();
         if (hashes.size() != expectedLoadedHashCount) {
             THROW(FormatException, "LogoData::Loadでロゴ候補全件のhashを取得できません");
@@ -1232,13 +1194,13 @@ static void writeResumeDatManifest(
         }
         if (!haveCandidateHashes) {
             for (size_t index = 0; index < detectionPaths.size(); index++) {
-                const tstring filename = getResumeDatFilename(detectionPaths[index]);
+                const tstring filename = getAnalysisCacheFilename(detectionPaths[index]);
                 const uint32_t tableIndex = addLogoEntry(detectionPaths[index], filename, hashes[index]);
                 info.detectionLogoIndices.push_back(tableIndex);
             }
             for (size_t index = 0; index < erasePaths.size(); index++) {
                 const size_t hashIndex = detectionPaths.size() + index;
-                const tstring filename = getResumeDatFilename(erasePaths[index]);
+                const tstring filename = getAnalysisCacheFilename(erasePaths[index]);
                 const uint32_t tableIndex = addLogoEntry(erasePaths[index], filename, hashes[hashIndex]);
                 info.eraseLogoIndices.push_back(tableIndex);
             }
@@ -1264,34 +1226,30 @@ static void writeResumeDatManifest(
     info.videos.reserve(cmanalyze.size());
     for (int videoFileIndex = 0; videoFileIndex < static_cast<int>(cmanalyze.size()); videoFileIndex++) {
         const auto& cma = cmanalyze[videoFileIndex];
-        ResumeDatVideoInfo video;
+        AnalysisCacheVideoInfo video;
         const size_t numFrames = reformInfo.getFilterSourceFrames(videoFileIndex).size();
         if (numFrames > static_cast<size_t>((std::numeric_limits<int32_t>::max)())) {
-            THROW(FormatException, "Resume.datに保存する映像フレーム数が上限を超えています");
+            THROW(FormatException, "解析キャッシュに保存する映像フレーム数が上限を超えています");
         }
         video.numFrames = static_cast<int32_t>(numFrames);
-        const tstring selectedLogoFilename = getResumeDatFilename(cma->getLogoPath());
+        const tstring selectedLogoFilename = getAnalysisCacheFilename(cma->getLogoPath());
         if (!selectedLogoFilename.empty()) {
             const auto& selectedHash = cma->getSelectedLogoLoadHash();
             video.selectedLogoIndex = static_cast<int32_t>(addLogoEntry(
                 cma->getLogoPath(), selectedLogoFilename, selectedHash));
-            video.logoFrameBytes = loadResumeDatLogoFrame(setting.getTmpLogoFramePath(videoFileIndex));
+            video.logoFrameBytes = loadAnalysisCacheLogoFrame(setting.getTmpLogoFramePath(videoFileIndex));
             if (video.logoFrameBytes.empty()) {
-                THROW(FormatException, "Resume.datに保存する選択ロゴのLogoFrameがありません");
+                THROW(FormatException, "解析キャッシュに保存する選択ロゴのLogoFrameがありません");
             }
             for (const auto& range : cma->getLogoScanRanges()) {
-                video.scanRanges.push_back(ResumeDatScanRange{ range.first, range.second });
+                video.scanRanges.push_back(AnalysisCacheScanRange{ range.first, range.second });
             }
         }
         info.videos.push_back(std::move(video));
     }
-    if (setting.isChapterEnabled()) {
-        info.chapterExe0Bytes = loadResumeDatChapterExe0(setting.getTmpChapterExePath(0));
-    }
-
     for (size_t index = 0; index < info.logoTable.size(); index++) {
         if (logoPathsByEntry[index].empty()) {
-            THROW(FormatException, "Resume.datのロゴhashに対応するファイルpathがありません");
+            THROW(FormatException, "解析キャッシュのロゴhashに対応するファイルpathがありません");
         }
         for (const auto& logoPath : logoPathsByEntry[index]) {
             logo::LogoHeader header;
@@ -1299,11 +1257,11 @@ static void writeResumeDatManifest(
             const auto loadedLogo = logo::LogoData::Load(logoPath, &header, &currentHash);
             (void)loadedLogo;
             if (!currentHash.available || currentHash.sha256 != info.logoTable[index].sha256) {
-                THROW(FormatException, "LogoData::Load後にロゴファイルが変化しました。Resume.datは更新しません");
+                THROW(FormatException, "LogoData::Load後にロゴファイルが変化しました。解析キャッシュは更新しません");
             }
         }
     }
-    writeResumeDatInfo(file, info);
+    writeAnalysisCacheInfo(file, info);
 }
 
 static bool validateResumeSetting(const ConfigWrapper& setting, const ResumeInfo& info, tstring& reason) {
@@ -1417,50 +1375,103 @@ static bool validateResumeFiles(
     return true;
 }
 
-struct ResumeDatLogoFilePath {
+struct AnalysisCacheLogoFilePath {
     std::filesystem::path parent;
     tstring basename;
 };
 
-static bool isResumeDatAsciiDigit(const tchar character) {
+static bool isAnalysisCacheAsciiDigit(const tchar character) {
     return character >= _T('0') && character <= _T('9');
 }
 
-static tchar foldResumeDatPathCharacter(const tchar character) {
+static tchar foldAnalysisCachePathCharacter(const tchar character) {
     return character >= _T('A') && character <= _T('Z')
         ? static_cast<tchar>(character + (_T('a') - _T('A'))) : character;
 }
 
-static bool resumeDatPathEquals(const tstring& left, const tstring& right, const bool caseInsensitive) {
+static bool analysisCachePathEquals(const tstring& left, const tstring& right, const bool caseInsensitive) {
     if (left.size() != right.size()) return false;
     for (size_t index = 0; index < left.size(); index++) {
         const tchar leftCharacter = caseInsensitive
-            ? foldResumeDatPathCharacter(left[index]) : left[index];
+            ? foldAnalysisCachePathCharacter(left[index]) : left[index];
         const tchar rightCharacter = caseInsensitive
-            ? foldResumeDatPathCharacter(right[index]) : right[index];
+            ? foldAnalysisCachePathCharacter(right[index]) : right[index];
         if (leftCharacter != rightCharacter) return false;
     }
     return true;
 }
 
-static bool resumeDatLogoNamesCollide(const tstring& left, const tstring& right) {
+static bool isResumeManifestFilename(const tstring& filename) {
+    tstring normalized = filename;
+#ifdef _WIN32
+    auto stripTrailingDotOrSpace = [](tstring& value) {
+        while (!value.empty() && (value.back() == _T('.') || value.back() == _T(' '))) {
+            value.pop_back();
+        }
+    };
+    stripTrailingDotOrSpace(normalized);
+    // resume.dat:$DATA など、既定ストリームを指す代替データストリーム表記も同一ファイルの別名として扱う。
+    const auto streamSeparator = normalized.find(_T(':'));
+    if (streamSeparator != tstring::npos) {
+        const tstring stream = normalized.substr(streamSeparator + 1);
+        normalized = normalized.substr(0, streamSeparator);
+        if (!stream.empty()
+            && !analysisCachePathEquals(stream, _T("$DATA"), true)
+            && !analysisCachePathEquals(stream, _T(":$DATA"), true)) {
+            return false;
+        }
+    }
+    stripTrailingDotOrSpace(normalized);
+    return analysisCachePathEquals(normalized, _T("resume.dat"), true);
+#else
+    return normalized == _T("resume.dat");
+#endif
+}
+
+static bool analysisCachePathConflictsWithResumeManifest(
+    const tstring& analysisCachePath, const tstring& resumeDir) {
+    if (analysisCachePath.empty() || resumeDir.empty() || !rgy_directory_exists(resumeDir)) {
+        return false;
+    }
+
+    const std::filesystem::path cachePath(analysisCachePath);
+    const std::filesystem::path resumeManifestPath = std::filesystem::path(resumeDir) / _T("resume.dat");
+    if (rgy_path_is_same(cachePath.native(), resumeManifestPath.native())) {
+        return true;
+    }
+
+    auto cacheParent = cachePath.parent_path();
+    if (cacheParent.empty()) cacheParent = std::filesystem::path(_T("."));
+    return rgy_path_is_same(cacheParent.native(), resumeManifestPath.parent_path().native())
+        && isResumeManifestFilename(cachePath.filename().native());
+}
+
+static void validateAnalysisCachePathConflictCore(
+    const tstring& analysisCachePath, const tstring& resumeDir) {
+    if (analysisCachePathConflictsWithResumeManifest(analysisCachePath, resumeDir)) {
+        THROW(ArgumentException,
+            "解析キャッシュの出力先に --resume-dir のresume.datは指定できません");
+    }
+}
+
+static bool analysisCacheLogoNamesCollide(const tstring& left, const tstring& right) {
     if (left.size() != right.size()) return false;
     for (size_t index = 0; index < left.size(); index++) {
-        const tchar leftCharacter = foldResumeDatPathCharacter(left[index]);
-        const tchar rightCharacter = foldResumeDatPathCharacter(right[index]);
+        const tchar leftCharacter = foldAnalysisCachePathCharacter(left[index]);
+        const tchar rightCharacter = foldAnalysisCachePathCharacter(right[index]);
         if (leftCharacter != rightCharacter) return false;
     }
     return true;
 }
 
-static bool resolveResumeDatLogoFilePath(
-    const tstring& path, ResumeDatLogoFilePath& result, tstring& reason) {
+static bool resolveAnalysisCacheLogoFilePath(
+    const tstring& path, AnalysisCacheLogoFilePath& result, tstring& reason) {
     if (path.empty() || path.find(static_cast<tchar>(0)) != tstring::npos) {
         reason = _T("ロゴpathが空、またはNULを含んでいます");
         return false;
     }
     result.basename = PathGetFilename(path);
-    if (!isSafeResumeDatLogoFilename(result.basename)) {
+    if (!isSafeAnalysisCacheLogoFilename(result.basename)) {
         reason = _T("現在のlogo pathのbasenameが不正です");
         return false;
     }
@@ -1487,7 +1498,7 @@ static bool resolveResumeDatLogoFilePath(
     return true;
 }
 
-static bool hasResumeDatAutoLogoName(const tstring& basename, const int serviceId) {
+static bool hasAnalysisCacheAutoLogoName(const tstring& basename, const int serviceId) {
     const tstring prefix = StringFormat(_T("SID%d-auto-"), serviceId);
     constexpr size_t AUTO_TIMESTAMP_LENGTH = 15; // YYYYMMDD_HHMMSS
     constexpr size_t LOGO_EXTENSION_LENGTH = 4;
@@ -1501,20 +1512,20 @@ static bool hasResumeDatAutoLogoName(const tstring& basename, const int serviceI
         const tchar character = basename[timestampStart + offset];
         if (offset == 8) {
             if (character != _T('_')) return false;
-        } else if (!isResumeDatAsciiDigit(character)) {
+        } else if (!isAnalysisCacheAsciiDigit(character)) {
             return false;
         }
     }
     return true;
 }
 
-static bool rebaseResumeDatLogoPaths(
-    ResumeDatInfo& info,
+static bool rebaseAnalysisCacheLogoPaths(
+    AnalysisCacheInfo& info,
     const std::vector<tstring>& currentLogoPaths,
     tstring& reason) {
     reason.clear();
     if (!info.eraseLogoIndices.empty()) {
-        reason = _T("Resume.datは追加ロゴ消し用の複数LogoFrameを保存しないため再利用できません");
+        reason = _T("解析キャッシュは追加ロゴ消し用の複数LogoFrameを保存しないため再利用できません");
         return false;
     }
     if (info.detectionLogoIndices.size() != currentLogoPaths.size()) {
@@ -1532,7 +1543,7 @@ static bool rebaseResumeDatLogoPaths(
         return true;
     }
 
-    std::vector<ResumeDatLogoFilePath> currentPaths;
+    std::vector<AnalysisCacheLogoFilePath> currentPaths;
     currentPaths.reserve(currentLogoPaths.size());
     for (size_t index = 0; index < currentLogoPaths.size(); index++) {
         const uint32_t logoIndex = info.detectionLogoIndices[index];
@@ -1541,20 +1552,20 @@ static bool rebaseResumeDatLogoPaths(
             return false;
         }
         const auto& savedFilename = info.logoTable[logoIndex].filename;
-        if (!isSafeResumeDatLogoFilename(savedFilename)) {
+        if (!isSafeAnalysisCacheLogoFilename(savedFilename)) {
             reason = _T("保存されたロゴ設定basenameが不正です");
             return false;
         }
-        ResumeDatLogoFilePath currentPath;
-        if (!resolveResumeDatLogoFilePath(currentLogoPaths[index], currentPath, reason)) return false;
-        if (!resumeDatPathEquals(savedFilename, currentPath.basename, false)) {
+        AnalysisCacheLogoFilePath currentPath;
+        if (!resolveAnalysisCacheLogoFilePath(currentLogoPaths[index], currentPath, reason)) return false;
+        if (!analysisCachePathEquals(savedFilename, currentPath.basename, false)) {
             reason = _T("保存元と現在のロゴ設定basenameまたは順序が一致しません");
             return false;
         }
         for (size_t previous = 0; previous < index; previous++) {
             const auto& previousFilename = info.logoTable[info.detectionLogoIndices[previous]].filename;
-            if (resumeDatLogoNamesCollide(savedFilename, previousFilename)
-                || resumeDatLogoNamesCollide(currentPath.basename, currentPaths[previous].basename)) {
+            if (analysisCacheLogoNamesCollide(savedFilename, previousFilename)
+                || analysisCacheLogoNamesCollide(currentPath.basename, currentPaths[previous].basename)) {
                 reason = _T("ロゴbasenameが衝突して対応付けできません");
                 return false;
             }
@@ -1580,32 +1591,32 @@ static bool rebaseResumeDatLogoPaths(
             return false;
         }
         const auto& selectedFilename = info.logoTable[video.selectedLogoIndex].filename;
-        if (!isSafeResumeDatLogoFilename(selectedFilename)) {
+        if (!isSafeAnalysisCacheLogoFilename(selectedFilename)) {
             reason = _T("保存されたvideo.logo basenameが不正です");
             return false;
         }
         bool matchedSettingEntry = false;
         for (const auto& currentPath : currentPaths) {
-            if (resumeDatPathEquals(currentPath.basename, selectedFilename, false)) {
+            if (analysisCachePathEquals(currentPath.basename, selectedFilename, false)) {
                 matchedSettingEntry = true;
                 break;
             }
         }
-        if (!matchedSettingEntry && !hasResumeDatAutoLogoName(selectedFilename, info.serviceId)) {
+        if (!matchedSettingEntry && !hasAnalysisCacheAutoLogoName(selectedFilename, info.serviceId)) {
             reason = _T("保存されたvideo.logoが設定entryまたは自動生成ロゴではありません");
             return false;
         }
         const auto videoLogoPath = currentRoot / std::filesystem::path(selectedFilename);
-        ResumeDatLogoFilePath resolvedVideoPath;
-        if (!resolveResumeDatLogoFilePath(videoLogoPath.native(), resolvedVideoPath, reason)) return false;
+        AnalysisCacheLogoFilePath resolvedVideoPath;
+        if (!resolveAnalysisCacheLogoFilePath(videoLogoPath.native(), resolvedVideoPath, reason)) return false;
         video.logoPath = videoLogoPath.native();
     }
     return true;
 }
 
-static bool validateResumeDatSettings(
+static bool validateAnalysisCacheSettings(
     const ConfigWrapper& setting,
-    const ResumeDatInfo& info,
+    const AnalysisCacheInfo& info,
     StreamReformInfo& reformInfo,
     const int serviceId,
     const int64_t numTotalPackets,
@@ -1619,7 +1630,7 @@ static bool validateResumeDatSettings(
     };
     const auto srcPath = setting.getSrcFileOriginalPath();
     if (info.srcFileSize != getFileSize(srcPath)
-        || info.srcWriteTime != getResumeDatFileTime(srcPath)) {
+        || info.srcWriteTime != getAnalysisCacheFileTime(srcPath)) {
         addMismatch(_T("入力TS"));
     }
     if (info.requestedServiceId != setting.getServiceId()) addMismatch(_T("要求サービスID"));
@@ -1633,7 +1644,7 @@ static bool validateResumeDatSettings(
         addMismatch(_T("TS解析サイズ"));
     }
     if (!mismatchedFields.empty()) {
-        reason = _T("Resume.datと解析条件が一致しません(");
+        reason = _T("解析キャッシュと解析条件が一致しません(");
         for (size_t index = 0; index < mismatchedFields.size(); index++) {
             if (index > 0) reason += _T(", ");
             reason += mismatchedFields[index];
@@ -1642,75 +1653,75 @@ static bool validateResumeDatSettings(
         return false;
     }
 
-    // Resume.dat stores only the selected logo LogoFrame; erase-logo frames remain unsupported for reuse.
+    // 解析キャッシュ stores only the selected logo LogoFrame; erase-logo frames remain unsupported for reuse.
     if (!info.eraseLogoIndices.empty()) {
-        reason = _T("Resume.datは追加ロゴ消し用の複数LogoFrameを保存しないため再利用できません");
+        reason = _T("解析キャッシュは追加ロゴ消し用の複数LogoFrameを保存しないため再利用できません");
         return false;
     }
     if ((int)info.videos.size() != reformInfo.getNumVideoFile()) {
-        reason = _T("Resume.datの映像数が一致しません");
+        reason = _T("解析キャッシュの映像数が一致しません");
         return false;
     }
     for (int videoFileIndex = 0; videoFileIndex < reformInfo.getNumVideoFile(); videoFileIndex++) {
         const auto& video = info.videos[videoFileIndex];
         const int numFrames = (int)reformInfo.getFilterSourceFrames(videoFileIndex).size();
         if (video.numFrames != numFrames) {
-            reason = StringFormat(_T("Resume.datのフレーム数が一致しません: %d"), videoFileIndex);
+            reason = StringFormat(_T("解析キャッシュのフレーム数が一致しません: %d"), videoFileIndex);
             return false;
         }
         if ((video.selectedLogoIndex < 0 && !video.logoPath.empty())
             || (video.selectedLogoIndex >= 0 && video.logoPath.empty())) {
-            reason = StringFormat(_T("Resume.datの選択ロゴindexとpathが一致しません: %d"), videoFileIndex);
+            reason = StringFormat(_T("解析キャッシュの選択ロゴindexとpathが一致しません: %d"), videoFileIndex);
             return false;
         }
     }
     return true;
 }
 
-static bool tryLoadResumeDat(
+static bool tryLoadAnalysisCache(
     AMTContext& ctx,
     const ConfigWrapper& setting,
-    ResumeDatInfo& info,
+    AnalysisCacheInfo& info,
     StreamReformInfo& reformInfo,
     const int serviceId,
     const int64_t numTotalPackets,
     const int64_t numScramblePackets,
     const int64_t totalIntVideoSize,
     const int64_t srcFileSize) {
-    const auto path = setting.getResumeDatPath();
+    const auto path = setting.getAnalysisCachePath();
     if (path.empty()) {
         return false;
     }
     try {
         if (!File::exists(path)) {
-            ctx.infoF(_T("[Resume.dat再利用] ファイルがないため通常処理へ進みます: %s"), path.c_str());
+            ctx.infoF(_T("[解析キャッシュ再利用] ファイルがないため通常処理へ進みます: %s"), path.c_str());
             return false;
         }
-        info = readResumeDatManifest(path);
+        info = readAnalysisCacheManifest(path);
         tstring reason;
-        if (!rebaseResumeDatLogoPaths(info, setting.getLogoPath(), reason)) {
-            ctx.warnF(_T("[Resume.dat再利用] %s。通常処理へ戻ります"), reason.c_str());
+        if (!rebaseAnalysisCacheLogoPaths(info, setting.getLogoPath(), reason)) {
+            ctx.warnF(_T("[解析キャッシュ再利用] %s。通常処理へ戻ります"), reason.c_str());
             return false;
         }
-        if (!validateResumeDatSettings(setting, info, reformInfo,
+        if (!validateAnalysisCacheSettings(setting, info, reformInfo,
             serviceId, numTotalPackets, numScramblePackets, totalIntVideoSize,
             srcFileSize, reason)) {
-            ctx.warnF(_T("[Resume.dat再利用] %s。通常処理へ戻ります"), reason.c_str());
+            ctx.warnF(_T("[解析キャッシュ再利用] %s。通常処理へ戻ります"), reason.c_str());
             return false;
         }
-        ctx.infoF(_T("[Resume.dat再利用] 候補を読み込みました: %s"), path.c_str());
+        ctx.infoF(_T("[解析キャッシュ再利用] 候補を読み込みました: %s"), path.c_str());
         return true;
     } catch (const Exception& e) {
-        ctx.warnF(_T("[Resume.dat再利用] 読み込みに失敗したため通常処理へ戻ります: %s"), e.message());
+        ctx.warnF(_T("[解析キャッシュ再利用] 読み込みに失敗したため通常処理へ戻ります: %s"), e.message());
     } catch (const std::exception& e) {
-        ctx.warnF(_T("[Resume.dat再利用] 読み込みに失敗したため通常処理へ戻ります: %s"), char_to_tstring(e.what()));
+        ctx.warnF(_T("[解析キャッシュ再利用] 読み込みに失敗したため通常処理へ戻ります: %s"), char_to_tstring(e.what()));
     }
     return false;
 }
 
-static ResumeDatLogoReuseData makeResumeDatLogoReuseData(
-    const ResumeDatInfo& info, const size_t videoFileIndex) {
-    ResumeDatLogoReuseData reuse;
+static AnalysisCacheLogoReuseData makeAnalysisCacheLogoReuseData(
+    const AnalysisCacheInfo& info, const size_t videoFileIndex) {
+    AnalysisCacheLogoReuseData reuse;
     reuse.hasCachedCandidateData = true;
     const auto& video = info.videos.at(videoFileIndex);
     reuse.hasSelectedLogo = video.selectedLogoIndex >= 0;
@@ -1732,7 +1743,7 @@ static ResumeDatLogoReuseData makeResumeDatLogoReuseData(
     return reuse;
 }
 
-static void saveResumeDatSidecar(
+static void saveAnalysisCacheSidecar(
     AMTContext& ctx,
     const ConfigWrapper& setting,
     StreamReformInfo& reformInfo,
@@ -1744,7 +1755,7 @@ static void saveResumeDatSidecar(
     const int64_t srcFileSize,
     const int noDrcsMapCount,
     const bool captionsParsed) {
-    const auto path = setting.getResumeDatPath();
+    const auto path = setting.getAnalysisCachePath();
     if (path.empty()) {
         return;
     }
@@ -1756,26 +1767,26 @@ static void saveResumeDatSidecar(
     try {
         {
             File file(writingPath, _T("wb"));
-            writeResumeDatManifest(file, setting, reformInfo, cmanalyze,
+            writeAnalysisCacheManifest(file, setting, reformInfo, cmanalyze,
                 serviceId, numTotalPackets, numScramblePackets, totalIntVideoSize,
                 srcFileSize, noDrcsMapCount, captionsParsed);
             file.flush();
         }
-        readResumeDatManifest(writingPath);
+        readAnalysisCacheManifest(writingPath);
 #ifdef _WIN32
         if (!MoveFileEx(writingPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            THROWF(IOException, "Resume.datを置き換えられませんでした (error=%d)", (int)GetLastError());
+            THROWF(IOException, "解析キャッシュを置き換えられませんでした (error=%d)", (int)GetLastError());
         }
 #else
         std::filesystem::rename(writingPath, path);
 #endif
-        ctx.infoF(_T("[Resume.dat再利用] 解析結果を保存しました: %s"), path.c_str());
+        ctx.infoF(_T("[解析キャッシュ再利用] 解析結果を保存しました: %s"), path.c_str());
     } catch (const Exception& e) {
         rgy_file_remove(writingPath.c_str());
-        ctx.warnF(_T("[Resume.dat再利用] 保存に失敗しました: %s"), e.message());
+        ctx.warnF(_T("[解析キャッシュ再利用] 保存に失敗しました: %s"), e.message());
     } catch (const std::exception& e) {
         rgy_file_remove(writingPath.c_str());
-        ctx.warnF(_T("[Resume.dat再利用] 保存に失敗しました: %s"), char_to_tstring(e.what()));
+        ctx.warnF(_T("[解析キャッシュ再利用] 保存に失敗しました: %s"), char_to_tstring(e.what()));
     }
 }
 
@@ -2192,8 +2203,13 @@ private:
 
 } // namespace
 
-static ResumeDatInfo makeResumeDatSampleForTest() {
-    ResumeDatInfo info;
+void validateAnalysisCachePathConflict(
+    const tstring& analysisCachePath, const tstring& resumeDir) {
+    validateAnalysisCachePathConflictCore(analysisCachePath, resumeDir);
+}
+
+static AnalysisCacheInfo makeAnalysisCacheSampleForTest() {
+    AnalysisCacheInfo info;
     info.srcFileSize = 0x0102030405060708LL;
     info.srcWriteTime = 132539328000000000LL;
     info.requestedServiceId = 0x0A0B0C0D;
@@ -2204,8 +2220,8 @@ static ResumeDatInfo makeResumeDatSampleForTest() {
     info.pmtCutSideRate[0] = 1.5;
     info.pmtCutSideRate[1] = -2.25;
     const std::string logoFilenameUtf8("\xE3\x83\xAD\xE3\x82\xB4\xF0\x9F\x98\x80.lgd", 14);
-    const tstring logoFilename = resumeDatUtf8ToTString(logoFilenameUtf8);
-    ResumeDatLogoEntry logoEntry;
+    const tstring logoFilename = analysisCacheUtf8ToTString(logoFilenameUtf8);
+    AnalysisCacheLogoEntry logoEntry;
     logoEntry.filename = logoFilename;
     for (size_t index = 0; index < logoEntry.sha256.size(); index++) {
         logoEntry.sha256[index] = static_cast<uint8_t>(index);
@@ -2230,7 +2246,7 @@ static ResumeDatInfo makeResumeDatSampleForTest() {
     info.totalIntVideoSize = 123456789;
     info.splitterSrcFileSize = info.srcFileSize;
     info.noDrcsMapCount = 17;
-    ResumeDatVideoInfo video;
+    AnalysisCacheVideoInfo video;
     video.numFrames = 1234;
     video.selectedLogoIndex = 0;
     video.logoFrameBytes = { 0x00, 0x7F, 0x80, 0xFF };
@@ -2238,11 +2254,11 @@ static ResumeDatInfo makeResumeDatSampleForTest() {
     return info;
 }
 
-extern "C" AMATSUKAZE_API int WriteResumeDatSampleForTest(const tchar* path) {
+extern "C" AMATSUKAZE_API int WriteAnalysisCacheSampleForTest(const tchar* path) {
     if (path == nullptr) return -1;
     try {
         File file(path, _T("wb"));
-        writeResumeDatInfo(file, makeResumeDatSampleForTest());
+        writeAnalysisCacheInfo(file, makeAnalysisCacheSampleForTest());
         file.flush();
         return 0;
     } catch (...) {
@@ -2250,22 +2266,23 @@ extern "C" AMATSUKAZE_API int WriteResumeDatSampleForTest(const tchar* path) {
     }
 }
 
-extern "C" AMATSUKAZE_API int WriteResumeDatSampleWithChapterExe0ForTest(
-    const tchar* path, const tchar* chapterExePath) {
-    if (path == nullptr || chapterExePath == nullptr) return -1;
+extern "C" AMATSUKAZE_API int ReadResumeManifestForTest(const tchar* path) {
+    if (path == nullptr) return -1;
     try {
-        ResumeDatInfo info = makeResumeDatSampleForTest();
-        info.chapterExe0Bytes = loadResumeDatChapterExe0(chapterExePath);
-        File file(path, _T("wb"));
-        writeResumeDatInfo(file, info);
-        file.flush();
+        (void)readResumeManifest(path);
         return 0;
     } catch (...) {
-        return -3;
+        return 1;
     }
 }
 
-extern "C" AMATSUKAZE_API int ReadResumeDatManifestForTest(
+extern "C" AMATSUKAZE_API int AnalysisCachePathConflictsWithResumeManifestForTest(
+    const tchar* analysisCachePath, const tchar* resumeDir) {
+    if (analysisCachePath == nullptr || resumeDir == nullptr) return -1;
+    return analysisCachePathConflictsWithResumeManifest(analysisCachePath, resumeDir) ? 1 : 0;
+}
+
+extern "C" AMATSUKAZE_API int ReadAnalysisCacheManifestForTest(
     const tchar* path,
     char* settingsLogoFilenameUtf8,
     const size_t settingsLogoFilenameCapacity,
@@ -2285,14 +2302,14 @@ extern "C" AMATSUKAZE_API int ReadResumeDatManifestForTest(
         return -1;
     }
     try {
-        const ResumeDatInfo info = readResumeDatManifest(path);
+        const AnalysisCacheInfo info = readAnalysisCacheManifest(path);
         const std::string settingsFilename = info.detectionLogoIndices.empty()
             ? std::string()
-            : resumeDatTStringToUtf8(info.logoTable[info.detectionLogoIndices.front()].filename);
-        const ResumeDatVideoInfo* video = info.videos.empty() ? nullptr : &info.videos.front();
+            : analysisCacheTStringToUtf8(info.logoTable[info.detectionLogoIndices.front()].filename);
+        const AnalysisCacheVideoInfo* video = info.videos.empty() ? nullptr : &info.videos.front();
         const std::string videoFilename = video == nullptr || video->selectedLogoIndex < 0
             ? std::string()
-            : resumeDatTStringToUtf8(info.logoTable[static_cast<size_t>(video->selectedLogoIndex)].filename);
+            : analysisCacheTStringToUtf8(info.logoTable[static_cast<size_t>(video->selectedLogoIndex)].filename);
         const size_t payloadSize = video == nullptr ? 0 : video->logoFrameBytes.size();
         if (settingsFilename.size() + 1 > settingsLogoFilenameCapacity
             || videoFilename.size() + 1 > videoLogoFilenameCapacity
@@ -2316,13 +2333,13 @@ extern "C" AMATSUKAZE_API int ReadResumeDatManifestForTest(
     }
 }
 
-extern "C" AMATSUKAZE_API int RoundTripResumeDatForTest(
+extern "C" AMATSUKAZE_API int RoundTripAnalysisCacheForTest(
     const tchar* sourcePath, const tchar* outputPath) {
     if (sourcePath == nullptr || outputPath == nullptr) return -1;
     try {
-        const ResumeDatInfo info = readResumeDatManifest(sourcePath);
+        const AnalysisCacheInfo info = readAnalysisCacheManifest(sourcePath);
         File output(outputPath, _T("wb"));
-        writeResumeDatInfo(output, info);
+        writeAnalysisCacheInfo(output, info);
         output.flush();
         return 0;
     } catch (...) {
@@ -2330,7 +2347,7 @@ extern "C" AMATSUKAZE_API int RoundTripResumeDatForTest(
     }
 }
 
-extern "C" AMATSUKAZE_API int RebaseResumeDatLogoPathsForTest(
+extern "C" AMATSUKAZE_API int RebaseAnalysisCacheLogoPathsForTest(
     const tchar* const* savedLogoFilenames,
     const size_t savedLogoFilenameCount,
     const tchar* const* currentLogoPaths,
@@ -2351,17 +2368,17 @@ extern "C" AMATSUKAZE_API int RebaseResumeDatLogoPathsForTest(
         return -1;
     }
     try {
-        ResumeDatInfo info;
+        AnalysisCacheInfo info;
         info.serviceId = 123;
         std::vector<tstring> currentPaths;
         auto addLogoTableEntry = [&](const tstring& filename) -> uint32_t {
             for (uint32_t index = 0; index < info.logoTable.size(); index++) {
                 if (info.logoTable[index].filename == filename) return index;
-                if (resumeDatLogoNamesCollide(info.logoTable[index].filename, filename)) {
-                    THROW(FormatException, "Resume.dat test fixture has a case-only basename collision");
+                if (analysisCacheLogoNamesCollide(info.logoTable[index].filename, filename)) {
+                    THROW(FormatException, "解析キャッシュ test fixture has a case-only basename collision");
                 }
             }
-            ResumeDatLogoEntry entry;
+            AnalysisCacheLogoEntry entry;
             entry.filename = filename;
             info.logoTable.push_back(std::move(entry));
             return static_cast<uint32_t>(info.logoTable.size() - 1);
@@ -2376,7 +2393,7 @@ extern "C" AMATSUKAZE_API int RebaseResumeDatLogoPathsForTest(
         }
         for (size_t index = 0; index < videoLogoFilenameCount; index++) {
             if (videoLogoFilenames[index] == nullptr) return -1;
-            ResumeDatVideoInfo video;
+            AnalysisCacheVideoInfo video;
             const tstring filename(videoLogoFilenames[index]);
             if (!filename.empty()) {
                 video.selectedLogoIndex = static_cast<int32_t>(addLogoTableEntry(filename));
@@ -2386,11 +2403,11 @@ extern "C" AMATSUKAZE_API int RebaseResumeDatLogoPathsForTest(
         if (*eraseLogoPath != 0) info.eraseLogoIndices.push_back(0);
 
         tstring reason;
-        if (!rebaseResumeDatLogoPaths(info, currentPaths, reason)) return 1;
+        if (!rebaseAnalysisCacheLogoPaths(info, currentPaths, reason)) return 1;
         std::string output;
         auto appendPath = [&](const tstring& path) {
             if (!output.empty()) output.push_back(static_cast<char>(10));
-            output += resumeDatTStringToUtf8(path);
+            output += analysisCacheTStringToUtf8(path);
         };
         for (const auto& path : currentPaths) appendPath(path);
         for (const auto& video : info.videos) appendPath(video.logoPath);
@@ -2403,12 +2420,12 @@ extern "C" AMATSUKAZE_API int RebaseResumeDatLogoPathsForTest(
     }
 }
 
-extern "C" AMATSUKAZE_API int ValidateResumeDatLogoFilenameForTest(
+extern "C" AMATSUKAZE_API int ValidateAnalysisCacheLogoFilenameForTest(
     const tchar* filename, const size_t filenameLength) {
     if (filename == nullptr && filenameLength != 0) return -1;
     try {
         const tstring value = filenameLength == 0 ? tstring() : tstring(filename, filenameLength);
-        return isSafeResumeDatLogoFilename(value) ? 0 : 1;
+        return isSafeAnalysisCacheLogoFilename(value) ? 0 : 1;
     } catch (...) {
         return 1;
     }
@@ -3037,6 +3054,7 @@ void DoBadThing() {
 #endif
 
 /* static */ void transcodeMain(AMTContext& ctx, const ConfigWrapper& setting) {
+    validateAnalysisCachePathConflict(setting.getAnalysisCachePath(), setting.getResumeDir());
 #if 0
     MessageBox(NULL, "Debug", "Amatsukaze", MB_OK);
     //DoBadThing();
@@ -3231,17 +3249,17 @@ void DoBadThing() {
     bool nicoOK = false;
     int mainFileIndex = reformInfo.getMainVideoFileIndex();
     std::vector<std::unique_ptr<CMAnalyze>> cmanalyze;
-    ResumeDatInfo resumeDatInfo;
-    const bool resumeDatReuseSupported = setting.getEraseLogoPath().empty();
-    const bool isReusingResumeDat = !isReusingTmp && resumeDatReuseSupported && tryLoadResumeDat(ctx, setting,
-        resumeDatInfo, reformInfo, serviceId, numTotalPackets, numScramblePackets,
+    AnalysisCacheInfo analysisCacheInfo;
+    const bool analysisCacheReuseSupported = setting.getEraseLogoPath().empty();
+    const bool isReusingAnalysisCache = !isReusingTmp && analysisCacheReuseSupported && tryLoadAnalysisCache(ctx, setting,
+        analysisCacheInfo, reformInfo, serviceId, numTotalPackets, numScramblePackets,
         totalIntVideoSize, srcFileSize);
 
     // ロゴ・CM解析
     if (!isReusingTmp) {
         rm.wait(HOST_CMD_CMAnalyze);
-        if (isReusingResumeDat) {
-            ctx.info(_T("[Resume.dat再利用] 候補を通常のロゴ解析位置で照合します"));
+        if (isReusingAnalysisCache) {
+            ctx.info(_T("[解析キャッシュ再利用] 候補を通常のロゴ解析位置で照合します"));
         } else {
             ctx.infoF(_T("[ロゴ・CM解析]"));
         }
@@ -3268,8 +3286,8 @@ void DoBadThing() {
             const auto& resumeVideo = resumeInfo.videos[videoFileIndex];
             cma->restore(resumeVideo.logoPath, resumeVideo.trims, resumeVideo.divs, numFrames);
         } else {
-            if (isReusingResumeDat) {
-                cma->setResumeDatLogoReuse(makeResumeDatLogoReuseData(resumeDatInfo, videoFileIndex));
+            if (isReusingAnalysisCache) {
+                cma->setAnalysisCacheLogoReuse(makeAnalysisCacheLogoReuseData(analysisCacheInfo, videoFileIndex));
             }
             const auto& inputVideofmt = reformInfo.getFormat(EncodeFileKey(videoFileIndex, 0)).videoFormat;
             if (analyzeChapterAndCM || delogoEnabled) {
@@ -3336,10 +3354,10 @@ void DoBadThing() {
             serviceId, numTotalPackets, numScramblePackets, totalIntVideoSize, srcFileSize,
             noDrcsMapCount, captionsParsed);
     }
-    const bool resumeDatLogoCacheMiss = std::any_of(cmanalyze.begin(), cmanalyze.end(),
-        [](const auto& analysis) { return analysis->didResumeDatLogoCacheMiss(); });
-    if (!isReusingTmp && resumeDatReuseSupported && (!isReusingResumeDat || resumeDatLogoCacheMiss)) {
-        saveResumeDatSidecar(ctx, setting, reformInfo, cmanalyze,
+    const bool analysisCacheLogoCacheMiss = std::any_of(cmanalyze.begin(), cmanalyze.end(),
+        [](const auto& analysis) { return analysis->didAnalysisCacheLogoCacheMiss(); });
+    if (!isReusingTmp && analysisCacheReuseSupported && (!isReusingAnalysisCache || analysisCacheLogoCacheMiss)) {
+        saveAnalysisCacheSidecar(ctx, setting, reformInfo, cmanalyze,
             serviceId, numTotalPackets, numScramblePackets, totalIntVideoSize, srcFileSize,
             noDrcsMapCount, captionsParsed);
     }

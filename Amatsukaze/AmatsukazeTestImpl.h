@@ -12,25 +12,26 @@
 #include "TranscodeManager.h"
 #include "LogoScan.h"
 
-// Resume.dat v5のnative regression seam。Resume.dat由来のbasename出力はUTF-8、path引数はnative tchar。
-extern "C" AMATSUKAZE_API int WriteResumeDatSampleForTest(const tchar* path);
-extern "C" AMATSUKAZE_API int WriteResumeDatSampleWithChapterExe0ForTest(
-    const tchar* path, const tchar* chapterExePath);
-extern "C" AMATSUKAZE_API int ReadResumeDatManifestForTest(
+// 解析キャッシュ v1のnative regression seam。解析キャッシュ由来のbasename出力はUTF-8、path引数はnative tchar。
+extern "C" AMATSUKAZE_API int WriteAnalysisCacheSampleForTest(const tchar* path);
+extern "C" AMATSUKAZE_API int ReadResumeManifestForTest(const tchar* path);
+extern "C" AMATSUKAZE_API int AnalysisCachePathConflictsWithResumeManifestForTest(
+    const tchar* analysisCachePath, const tchar* resumeDir);
+extern "C" AMATSUKAZE_API int ReadAnalysisCacheManifestForTest(
     const tchar* path,
     char* settingsLogoFilenameUtf8, size_t settingsLogoFilenameCapacity,
     char* videoLogoFilenameUtf8, size_t videoLogoFilenameCapacity,
     int64_t* sourceFileSize, int64_t* sourceWriteTimeFileTime,
     int32_t* requestedServiceId, int32_t* serviceId, int32_t* videoFrameCount,
     uint8_t* logoFrameBytes, size_t logoFrameCapacity, size_t* logoFrameSize);
-extern "C" AMATSUKAZE_API int RoundTripResumeDatForTest(const tchar* sourcePath, const tchar* outputPath);
-extern "C" AMATSUKAZE_API int RebaseResumeDatLogoPathsForTest(
+extern "C" AMATSUKAZE_API int RoundTripAnalysisCacheForTest(const tchar* sourcePath, const tchar* outputPath);
+extern "C" AMATSUKAZE_API int RebaseAnalysisCacheLogoPathsForTest(
     const tchar* const* savedLogoFilenames, size_t savedLogoFilenameCount,
     const tchar* const* currentLogoPaths, size_t currentLogoPathCount,
     const tchar* const* videoLogoFilenames, size_t videoLogoFilenameCount,
     const tchar* eraseLogoPath, char* outputUtf8, size_t outputUtf8Capacity,
     size_t* outputUtf8Length);
-extern "C" AMATSUKAZE_API int ValidateResumeDatLogoFilenameForTest(const tchar* filename, size_t filenameLength);
+extern "C" AMATSUKAZE_API int ValidateAnalysisCacheLogoFilenameForTest(const tchar* filename, size_t filenameLength);
 
 enum LogoOffInJLForTestOutcome {
     LOGO_OFF_IN_JL_TEST_NO_MATCH = 0,
