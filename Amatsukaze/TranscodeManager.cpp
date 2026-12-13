@@ -3881,7 +3881,7 @@ void DoBadThing() {
             //  - エンコーダフィルタ使用時: フィルタでフレーム数が変わるとゾーンのフレーム番号がずれる
             //    フィルタの内容次第では変わらないが、内容に依存した判定は取りこぼすと
             //    ずれに気づけないため、エンコーダフィルタ使用時は常にチャンク分割で対応する
-            //    ただしQSVEnc/NVEncは時刻指定ゾーン(isZoneTimeBased)でずれずに指定できるため対象外
+            //    ただしQSVEnc/NVEnc/VCEEnc(AMF)は時刻指定ゾーン(isZoneTimeBased)でずれずに指定できるため対象外
             const bool cmZoneUnusable = !setting.isZoneAvailable()
                 || (setting.isEncoderFilterSeparate() && !setting.isZoneTimeBased());
             // 分割エンコードが可能な条件

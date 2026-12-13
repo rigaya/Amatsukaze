@@ -568,6 +568,11 @@ bool TestEncoderOption(tstring& diagnostic) {
         { ENCODER_NVENC, _T("--codec av1 --qvbr 30.5"), VS_AV1, "qvbr", { 30.5, 0, 0 } },
         { ENCODER_NVENC, _T("--vbr 0 --vbr-quality 28"), VS_H264, "qvbr", { 28, 0, 0 } },
         { ENCODER_NVENC, _T("--codec mpeg2 --cbr 8000"), VS_MPEG2, "cbr", { 8000, 0, 0 } },
+        { ENCODER_VCEENC, _T(""), VS_H264, "cqp", { 22, 24, 27 } },
+        { ENCODER_VCEENC, _T("-c hevc --cqp 20:22:24"), VS_H265, "cqp", { 20, 22, 24 } },
+        { ENCODER_VCEENC, _T("-c av1 --vbrhq 4000"), VS_AV1, "vbrhq", { 4000, 0, 0 } },
+        { ENCODER_VCEENC, _T("--qvbr 0"), VS_H264, "qvbr", { 0, 0, 0 } },
+        { ENCODER_VCEENC, _T("--vbr 4000 --qvbr-quality 25"), VS_H264, "qvbr-quality", { 25, 0, 0 } },
     };
     for (const auto& testCase : rcCases) {
         info = {};

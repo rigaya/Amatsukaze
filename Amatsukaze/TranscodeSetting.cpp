@@ -886,6 +886,15 @@ ConfigWrapper::ConfigWrapper(
         && this->conf.encoderFilter != ENCODER_VCEENC) {
         THROW(ArgumentException, "エンコーダフィルタにはQSVEnc、NVEnc、VCEEncのみ指定できます");
     }
+    if (conf.encoder == ENCODER_VCEENC) {
+        // VA-APIを明示した場合はVCEEncへ--dynamic-rcを渡さない
+        const auto options = SplitOptions(getEncoderOptions());
+        for (size_t i = 0; i + 1 < options.size(); i++) {
+            if (options[i] == L"--backend") {
+                vceVaapi = options[i + 1] == L"vaapi";
+            }
+        }
+    }
     if (this->conf.encoderParallel <= 0) {
         this->conf.encoderParallel = 1;
     }
@@ -1760,7 +1769,7 @@ tstring ConfigWrapper::getFilterGraphDumpPath(EncodeFileKey key) const {
 }
 
 bool ConfigWrapper::isZoneAvailable() const {
-    return conf.encoder == ENCODER_X264 || conf.encoder == ENCODER_X262 || conf.encoder == ENCODER_X265 || conf.encoder == ENCODER_NVENC || conf.encoder == ENCODER_QSVENC;
+    return isZoneWithoutBitrateAvailable() || isZoneWithQualityAvailable();
 }
 
 bool ConfigWrapper::isZoneWithoutBitrateAvailable() const {
@@ -1768,13 +1777,14 @@ bool ConfigWrapper::isZoneWithoutBitrateAvailable() const {
 }
 
 bool ConfigWrapper::isZoneWithQualityAvailable() const {
-    return conf.encoder == ENCODER_NVENC || conf.encoder == ENCODER_QSVENC;
+    return conf.encoder == ENCODER_NVENC || conf.encoder == ENCODER_QSVENC
+        || (conf.encoder == ENCODER_VCEENC && !vceVaapi);
 }
 
 bool ConfigWrapper::isZoneTimeBased() const {
     // エンコーダフィルタが別プロセスの場合、本エンコーダの入力はフィルタ出力フレームとなるため、
     // フィルタがフレーム数を変えるとゾーンのフレーム番号がずれる (VFRでは事前補正も不可能)
-    // QSVEnc/NVEncは--dynamic-rcの時刻指定に対応しており、
+    // QSVEnc/NVEnc/VCEEncは--dynamic-rcの時刻指定に対応しており、
     // フィルタ出力y4mのタイムスタンプ(--y4m-timestamp)で実時刻が伝わるため、時刻でゾーンを指定する
     return isEncoderFilterSeparate() && isZoneWithQualityAvailable();
 }
@@ -1866,31 +1876,28 @@ tstring ConfigWrapper::getOptions(
                 }
             }
         } else if (isZoneWithQualityAvailable() && optionFilePath.length() > 0) {
-            //ctx.info("getOptions: ApplyZone QSVEnc/NVEnc");
-            // QSVEnc/NVEnc
+            //ctx.info("getOptions: ApplyZone QSVEnc/NVEnc/VCEEnc");
+            // QSVEnc/NVEnc/VCEEnc
             // 経路B(エンコーダフィルタが別プロセス)ではフレーム番号がずれるため時刻でゾーンを指定する
             const bool zoneTimeBased = isZoneTimeBased();
-            if (conf.autoBitrate) {
-                // --dynamic-rcが増えすぎた時に備え、ファイル渡しする
-                std::unique_ptr<FILE, std::function<void(FILE*)>> fp(_tfopen(optionFilePath.c_str(), _T("w")), [](FILE* f) { if (f) fclose(f); });
-                for (int i = 0; i < (int)zones.size(); i++) {
-                    const auto& zone = zones[i];
-                    fprintf(fp.get(), " --dynamic-rc %s,vbr=%d\n",
-                        makeDynamicRcRange(zone, zoneTimeBased).c_str(), (int)std::round(targetBitrate * zone.bitrate));
-                }
-                sb.append(_T(" --option-file \"%s\""), optionFilePath);
-            } else if (auto rcMode = getRCMode(conf.encoder, eoInfo.rcMode); rcMode) {
+            const auto rcMode = getRCMode(conf.encoder, conf.autoBitrate ? "vbr" : eoInfo.rcMode);
+            if (rcMode) {
                 // --dynamic-rcが増えすぎた時に備え、ファイル渡しする
                 const int rcValueMin = rcMode->valueMin;
-                const int rcValueMax = getRCModeValueMax(conf.encoder, rcMode, eoInfo.format);
+                const int rcValueMax = getRCModeValueMax(conf.encoder, rcMode, eoInfo);
                 bool addOptFileCmd = false;
                 std::unique_ptr<FILE, std::function<void(FILE*)>> fp(_tfopen(optionFilePath.c_str(), _T("w")), [](FILE* f) { if (f) fclose(f); });
+                if (!fp) {
+                    THROW(RuntimeException, "エンコーダのオプションファイルを開けません");
+                }
                 if (rcMode->isBitrateMode) {
-                    for (int i = 0; i < (int)zones.size(); i++) {
-                        const auto& zone = zones[i];
+                    const double baseBitrate = conf.autoBitrate ? targetBitrate : eoInfo.rcModeValue[0];
+                    for (const auto& zone : zones) {
+                        // VCEEncはゾーン境界でエンコーダを再初期化するため、倍率が等倍の区間は省く
+                        if (conf.encoder == ENCODER_VCEENC && zone.bitrate == 1.0) continue;
                         fprintf(fp.get(), " --dynamic-rc %s,%s=%d\n",
                             makeDynamicRcRange(zone, zoneTimeBased).c_str(), rcMode->name,
-                            (int)std::round(eoInfo.rcModeValue[0] * zone.bitrate));
+                            (int)std::round(baseBitrate * zone.bitrate));
                         addOptFileCmd = true;
                     }
                 } else {

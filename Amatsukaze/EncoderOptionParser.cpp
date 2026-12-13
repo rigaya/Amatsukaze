@@ -48,6 +48,19 @@ static const EncoderRCMode RCMODES_NVENC[] = {
     { 0 }
 };
 
+static const EncoderRCMode RCMODES_VCEENC[] = {
+    { "cqp",         false, false, 0, 51 },
+    { "qvbr",        false, false, 0, 51 },
+    { "qvbr-quality", false, false, 0, 51 },
+    { "cbr",         true,  false, 1, std::numeric_limits<int>::max() },
+    { "cbrhq",       true,  false, 1, std::numeric_limits<int>::max() },
+    { "vbr",         true,  false, 1, std::numeric_limits<int>::max() },
+    { "vbrhq",       true,  false, 1, std::numeric_limits<int>::max() },
+    { 0 }
+};
+
+static constexpr int VCEENC_DEFAULT_CQP[] = { 22, 24, 27 };
+
 static int X264_DEFAULT_CRF = 23;
 static int X265_DEFAULT_CRF = 28;
 static int SVTAV1_DEFAULT_CRF = 35;
@@ -61,6 +74,7 @@ static const EncoderRCMode *encoderRCModes(ENUM_ENCODER encoder) {
     switch (encoder) {
     case ENCODER_QSVENC: return RCMODES_QSVENC;
     case ENCODER_NVENC:  return RCMODES_NVENC;
+    case ENCODER_VCEENC: return RCMODES_VCEENC;
     case ENCODER_X264:
     case ENCODER_X262:
     case ENCODER_X265:   return RCMODES_X264_X265;
@@ -83,17 +97,22 @@ const EncoderRCMode *getRCMode(ENUM_ENCODER encoder, const std::string& str) {
     return nullptr;
 }
 
-int getRCModeValueMax(ENUM_ENCODER encoder, const EncoderRCMode* rcMode, VIDEO_STREAM_FORMAT format) {
+int getRCModeValueMax(ENUM_ENCODER encoder, const EncoderRCMode* rcMode, const EncoderOptionInfo& info) {
     if (rcMode == nullptr) {
         return 0;
     }
     if (encoder == ENCODER_NVENC && std::string(rcMode->name) == "qvbr") {
-        return (format == VS_AV1) ? NVENC_QVBR_QUALITY_MAX_AV1 : NVENC_QVBR_QUALITY_MAX_H264_HEVC;
+        return (info.format == VS_AV1) ? NVENC_QVBR_QUALITY_MAX_AV1 : NVENC_QVBR_QUALITY_MAX_H264_HEVC;
+    }
+    if (encoder == ENCODER_VCEENC && std::string(rcMode->name) == "cqp") {
+        // VCEEncの基本設定で使うQP上限に合わせる
+        if (info.format == VS_AV1) return 255;
+        if (info.format == VS_H265 && info.outputDepth > 8) return 63;
     }
     return rcMode->valueMax;
 }
 
-/* static */ std::vector<std::wstring> SplitOptions(const tstring& str) {
+std::vector<std::wstring> SplitOptions(const tstring& str) {
     std::wstring wstr = tchar_to_wstring(str);
     std::wregex re(L"(([^\" ]+)|\"([^\"]+)\") *");
     std::wsregex_iterator it(wstr.begin(), wstr.end(), re);
@@ -145,6 +164,10 @@ EncoderOptionInfo ParseEncoderOption(ENUM_ENCODER encoder, const tstring& str) {
         info.rcModeValue[0] = NVENC_DEFAULT_QVBR;
         if (rcmodes) info.rcMode = rcmodes[0].name;
         break;
+    case ENCODER_VCEENC:
+        info.rcMode = rcmodes[0].name;
+        std::copy(std::begin(VCEENC_DEFAULT_CQP), std::end(VCEENC_DEFAULT_CQP), info.rcModeValue);
+        break;
     default: break;
     }
 
@@ -188,12 +211,14 @@ EncoderOptionInfo ParseEncoderOption(ENUM_ENCODER encoder, const tstring& str) {
                         info.rcModeValue[1] = info.rcModeValue[0];
                         info.rcModeValue[2] = info.rcModeValue[1];
                     }
-                } else if (argmode->isFloat) {
-                    info.rcModeValue[0] = std::stod(next);
                 } else {
-                    info.rcModeValue[0] = std::stoi(next);
+                    info.rcModeValue[0] = argmode->isFloat ? std::stod(next) : std::stoi(next);
+                    info.rcModeValue[1] = info.rcModeValue[2] = 0;
                 }
             }
+        }
+        if (encoder == ENCODER_VCEENC && arg == L"--output-depth") {
+            info.outputDepth = std::stoi(next);
         }
         if (encoder == ENCODER_QSVENC || encoder == ENCODER_NVENC || encoder == ENCODER_VCEENC) {
             if (arg == L"--vbr-quality") {

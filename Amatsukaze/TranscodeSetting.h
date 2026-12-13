@@ -731,6 +731,7 @@ public:
 
 private:
     Config conf;
+    bool vceVaapi = false;
     TempDirectory tmpDir;
     std::vector<CMType> cmtypes;
     std::vector<NicoJKType> nicojktypes;

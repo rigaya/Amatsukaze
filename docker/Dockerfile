@@ -36,7 +36,7 @@ ARG UBUNTU_NAME=noble
 ARG ENABLE_VCEENC_AMF=0
 ARG QSVENCC_VER=8.39
 ARG NVENCC_VER=9.42
-ARG VCEENCC_VER=9.24
+ARG VCEENCC_VER=9.25
 # NVEncCのnvrtc用。24.04向けリポジトリに11.8は無いため、22.04向けのdebを直接導入する
 # NVEncCは無印のlibnvrtc.soをdlopenするが、このdebには含まれないためリンクを追加する
 ARG CUDA_NVRTC_DEB=cuda-nvrtc-11-8_11.8.89-1_amd64.deb
