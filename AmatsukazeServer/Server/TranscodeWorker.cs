@@ -525,6 +525,13 @@ namespace Amatsukaze.Server
             return disableLogFile ? null : dstPath + "-enc.log";
         }
 
+        internal static string GetAnalysisCachePath(QueueItem item)
+        {
+            return item.IsBatch || item.Mode == ProcMode.CMCheck || item.Mode == ProcMode.TrimAdjust
+                ? item.SrcPath + ".amt_analysis.dat"
+                : null;
+        }
+
         private async Task ReadBytes(PipeStream readPipe, byte[] buf)
         {
             int readBytes = 0;
@@ -1015,13 +1022,14 @@ namespace Amatsukaze.Server
                         Util.AddLog(Id, "一時ファイル再利用用フォルダが見つからないため通常処理を実行します: " + item.ResumeDir, null);
                     }
                 }
+                string analysisCachePath = GetAnalysisCachePath(item);
 
                 string args = server.MakeAmatsukazeArgs(
                     item.Mode, profile,
                     server.AppData_.setting, workPath,
                     isMp4,
                     srcpath, srcpathOrg, localdst + ext, json, item.StreamFormat,
-                    item.ServiceId, logopaths, ignoreNoLogo, jlscmd, jlsopt, ceopt, trimavs, divfile, resumeDir, server.GetBatDirectoryPath(),
+                    item.ServiceId, logopaths, ignoreNoLogo, jlscmd, jlsopt, ceopt, trimavs, divfile, resumeDir, analysisCachePath, server.GetBatDirectoryPath(),
                     pipes?.InHandle, pipes?.OutHandle, Id, item.EITStartTime,
                     EncodeServer.GetNicoJKAltMode(profile, item.Genre), item.EventName);
                 string exename = server.AppData_.setting.AmatsukazePath;

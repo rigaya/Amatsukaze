@@ -37,6 +37,12 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -3657,9 +3663,856 @@ public:
         std::ofstream file(path_, std::ios::binary | std::ios::trunc);
         file.write((const char*)data.data(), (std::streamsize)data.size());
     }
+    TempFile(const std::filesystem::path& directory, const TCHAR* name)
+        : path_(directory / name) {}
 private:
     std::filesystem::path path_;
 };
+
+class TempDirectory {
+public:
+    TempDirectory() : TempDirectory(std::filesystem::temp_directory_path()) {}
+    explicit TempDirectory(const std::filesystem::path& base) {
+        for (uint64_t attempt = 0; attempt < 10000; attempt++) {
+            path_ = base / (std::string("amatsukaze_native_test_logo_rebase_") + std::to_string(attempt));
+            std::error_code error;
+            if (std::filesystem::create_directory(path_, error)) return;
+            if (error && error != std::errc::file_exists) {
+                throw std::filesystem::filesystem_error("create temporary test directory", path_, error);
+            }
+        }
+        throw std::runtime_error("cannot create a unique temporary test directory");
+    }
+    ~TempDirectory() {
+        if (!path_.empty()) {
+            std::error_code error;
+            std::filesystem::remove_all(path_, error);
+        }
+    }
+    const std::filesystem::path& path() const { return path_; }
+private:
+    std::filesystem::path path_;
+};
+
+class ScopedCurrentPath {
+public:
+    explicit ScopedCurrentPath(const std::filesystem::path& path)
+        : originalPath_(std::filesystem::current_path()) {
+        std::filesystem::current_path(path);
+    }
+    ~ScopedCurrentPath() {
+        std::error_code error;
+        std::filesystem::current_path(originalPath_, error);
+        if (error) std::printf("FAIL: could not restore current directory: %s\n", error.message().c_str());
+    }
+private:
+    std::filesystem::path originalPath_;
+};
+
+static std::string ResumeTestPathToUtf8(const tstring& path) {
+#ifdef _WIN32
+    if (path.empty()) return std::string();
+    const int inputSize = static_cast<int>(path.size());
+    const int outputSize = WideCharToMultiByte(CP_UTF8, 0, path.c_str(), inputSize,
+        nullptr, 0, nullptr, nullptr);
+    if (outputSize <= 0) return std::string();
+    std::string output(static_cast<size_t>(outputSize), '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, path.c_str(), inputSize,
+        output.data(), outputSize, nullptr, nullptr) != outputSize) {
+        return std::string();
+    }
+    return output;
+#else
+    return path;
+#endif
+}
+
+static std::string NormalizeTestPathSeparators(std::string path) {
+    for (auto& character : path) {
+        if (character == static_cast<char>(92)) character = '/';
+    }
+    return path;
+}
+
+constexpr size_t ANALYSIS_CACHE_V1_VERSION_OFFSET = 0;
+constexpr size_t ANALYSIS_CACHE_V1_CAPTIONS_PARSED_OFFSET = 60;
+constexpr size_t ANALYSIS_CACHE_V1_NO_DRCS_MAP_COUNT_OFFSET = 61;
+constexpr size_t ANALYSIS_CACHE_V1_PMTCUT_SIDE_RATE_OFFSET = 68;
+constexpr size_t ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET = 120;
+constexpr size_t ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET = 124;
+constexpr size_t ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET = 128;
+constexpr size_t ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET = 174;
+constexpr size_t ANALYSIS_CACHE_V1_DETECTION_INDEX_OFFSET = 178;
+constexpr size_t ANALYSIS_CACHE_V1_ERASE_COUNT_OFFSET = 182;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_COUNT_OFFSET = 186;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_FRAME_COUNT_OFFSET = 190;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET = 194;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET = 198;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET = 202;
+constexpr size_t ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_OFFSET = 210;
+
+static const std::vector<uint8_t>& AnalysisCacheV1ReferenceFixture() {
+    // wireをversion、source/context、logo table、video LogoFrameまでのbyte列に固定する。
+    static const std::vector<uint8_t> bytes = {
+        0x01, 0x00, 0x00, 0x00, // version = 1
+        0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // source size
+        0x00, 0x80, 0x35, 0x0C, 0xD1, 0xDF, 0xD6, 0x01, // FILETIME ticks
+        0x0D, 0x0C, 0x0B, 0x0A, // requested service ID
+        0x44, 0x33, 0x22, 0x11, // actual service ID
+        0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // splitter source size
+        0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, // packet count
+        0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, // scramble count = -2
+        0x15, 0xCD, 0x5B, 0x07, 0x00, 0x00, 0x00, 0x00, // total video size
+        0x01, // captions parsed
+        0x11, 0x00, 0x00, 0x00, // DRCS map count = 17
+        0x00, 0x01, 0x00, // tsreplace, chapter, PMT cut
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xF8, 0x3F, // 1.5
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xC0, // -2.25
+        0x01, 0x00, 0x01, 0x00, // ignoreNoLogo, noLogoInCM, noDelogo, looseLogoDetection
+        0x9B, 0xFF, 0xFF, 0xFF, 0xCA, 0x00, 0x00, 0x00,
+        0x2F, 0x01, 0x00, 0x00, 0x94, 0x01, 0x00, 0x00,
+        0xF9, 0x01, 0x00, 0x00, 0x5E, 0x02, 0x00, 0x00,
+        0xC3, 0x02, 0x00, 0x00, 0xD8, 0xFC, 0xFF, 0xFF, // eight auto-detect ints
+        0x01, 0x00, 0x00, 0x00, // logo table count
+        0x0E, 0x00, 0x00, 0x00, // UTF-8 byte length
+        0xE3, 0x83, 0xAD, 0xE3, 0x82, 0xB4, 0xF0, 0x9F, 0x98, 0x80, 0x2E, 0x6C, 0x67, 0x64, // ロゴ😀.lgd
+        0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+        0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F,
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+        0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, // logo SHA-256
+        0x01, 0x00, 0x00, 0x00, // detection candidate count
+        0x00, 0x00, 0x00, 0x00, // detection candidate index
+        0x00, 0x00, 0x00, 0x00, // erase candidate count
+        0x01, 0x00, 0x00, 0x00, // video count
+        0xD2, 0x04, 0x00, 0x00, // frame count = 1234
+        0x00, 0x00, 0x00, 0x00, // selected table index 0
+        0x00, 0x00, 0x00, 0x00, // scan range count (empty means scan all frames)
+        0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // LogoFrame byte length
+        0x00, 0x7F, 0x80, 0xFF,
+    };
+    return bytes;
+}
+
+static const std::string& AnalysisCacheSampleLogoFilenameUtf8() {
+    static const std::string value = "\xE3\x83\xAD\xE3\x82\xB4\xF0\x9F\x98\x80.lgd";
+    return value;
+}
+
+static int ReadAnalysisCacheForNativeTest(const tstring& path,
+    char* settingsFilename, const size_t settingsFilenameCapacity,
+    char* videoFilename, const size_t videoFilenameCapacity,
+    int64_t* sourceFileSize, int64_t* sourceWriteTimeFileTime,
+    int32_t* requestedServiceId, int32_t* serviceId, int32_t* videoFrameCount,
+    uint8_t* logoFrameBytes, const size_t logoFrameCapacity, size_t* logoFrameSize) {
+    return ReadAnalysisCacheManifestForTest(path.c_str(), settingsFilename, settingsFilenameCapacity,
+        videoFilename, videoFilenameCapacity, sourceFileSize, sourceWriteTimeFileTime,
+        requestedServiceId, serviceId, videoFrameCount, logoFrameBytes, logoFrameCapacity, logoFrameSize);
+}
+
+static int ReadAnalysisCacheForNativeTest(const tstring& path) {
+    char settingsFilename[64] = {};
+    char videoFilename[64] = {};
+    int64_t sourceFileSize = 0, sourceWriteTimeFileTime = 0;
+    int32_t requestedServiceId = 0, serviceId = 0, videoFrameCount = 0;
+    uint8_t logoFrameBytes[16] = {};
+    size_t logoFrameSize = 0;
+    return ReadAnalysisCacheForNativeTest(path, settingsFilename, sizeof(settingsFilename),
+        videoFilename, sizeof(videoFilename), &sourceFileSize, &sourceWriteTimeFileTime,
+        &requestedServiceId, &serviceId, &videoFrameCount, logoFrameBytes,
+        sizeof(logoFrameBytes), &logoFrameSize);
+}
+
+static bool ExpectAnalysisCacheReadRejected(const std::vector<uint8_t>& bytes,
+    const TCHAR* message, tstring& diagnostic) {
+    TempFile file(_T("analysis_cache_invalid_wire.dat"));
+    file.write(bytes);
+    return Expect(ReadAnalysisCacheForNativeTest(file.path()) != 0, message, diagnostic);
+}
+
+bool TestAnalysisCacheV1WireReference(tstring& diagnostic) {
+    const auto& referenceBytes = AnalysisCacheV1ReferenceFixture();
+    if (!Expect(referenceBytes.size() == 214, _T("独立した基準データの長さが214 byteではありません"), diagnostic)) return false;
+
+    TempFile referenceFile(_T("analysis_cache_v1_reference.dat"));
+    TempFile writtenFile(_T("analysis_cache_v1_written.dat"));
+    TempFile roundTripFile(_T("analysis_cache_v1_roundtrip.dat"));
+    referenceFile.write(referenceBytes);
+    const int writeStatus = WriteAnalysisCacheSampleForTest(writtenFile.path().c_str());
+    if (!Expect(writeStatus == 0, _T("解析キャッシュのproduction writerが基準データを書けませんでした"), diagnostic)) return false;
+    if (!Expect(writtenFile.read() == referenceBytes,
+        _T("解析キャッシュのproduction writer bytesが独立した基準データと一致しません"), diagnostic)) return false;
+
+    const int roundTripStatus = RoundTripAnalysisCacheForTest(referenceFile.path().c_str(), roundTripFile.path().c_str());
+    if (!Expect(roundTripStatus == 0, _T("基準データの解析キャッシュ reader/writer round-tripが失敗しました"), diagnostic)) return false;
+    if (!Expect(roundTripFile.read() == referenceBytes,
+        _T("基準データのreader/writer round-tripでフィールドbytesが変化しました"), diagnostic)) return false;
+
+    char settingsFilename[64] = {};
+    char videoFilename[64] = {};
+    int64_t sourceFileSize = 0, sourceWriteTimeFileTime = 0;
+    int32_t requestedServiceId = 0, serviceId = 0, videoFrameCount = 0;
+    uint8_t logoFrameBytes[16] = {};
+    size_t logoFrameSize = 0;
+    const int readStatus = ReadAnalysisCacheForNativeTest(referenceFile.path(),
+        settingsFilename, sizeof(settingsFilename), videoFilename, sizeof(videoFilename),
+        &sourceFileSize, &sourceWriteTimeFileTime, &requestedServiceId, &serviceId,
+        &videoFrameCount, logoFrameBytes, sizeof(logoFrameBytes), &logoFrameSize);
+    const uint8_t expectedLogoFrame[] = { 0x00, 0x7F, 0x80, 0xFF };
+    return Expect(readStatus == 0
+        && std::string(settingsFilename) == AnalysisCacheSampleLogoFilenameUtf8()
+        && std::string(videoFilename) == AnalysisCacheSampleLogoFilenameUtf8()
+        && sourceFileSize == 0x0102030405060708LL
+        && sourceWriteTimeFileTime == 132539328000000000LL
+        && requestedServiceId == 0x0A0B0C0D && serviceId == 0x11223344
+        && videoFrameCount == 1234 && logoFrameSize == sizeof(expectedLogoFrame)
+        && std::memcmp(logoFrameBytes, expectedLogoFrame, sizeof(expectedLogoFrame)) == 0,
+        _T("基準データからUTF-8 basename・FILETIME・ID・frame count・LogoFrameを読み出せません"), diagnostic);
+}
+
+static void AppendAnalysisCacheV1Uint32(std::vector<uint8_t>& bytes, const uint32_t value) {
+    for (size_t index = 0; index < sizeof(value); index++) {
+        bytes.push_back(static_cast<uint8_t>((value >> (index * 8)) & 0xFF));
+    }
+}
+
+static void AppendAnalysisCacheV1Int32(std::vector<uint8_t>& bytes, const int32_t value) {
+    AppendAnalysisCacheV1Uint32(bytes, static_cast<uint32_t>(value));
+}
+
+static void AppendAnalysisCacheV1Uint64(std::vector<uint8_t>& bytes, const uint64_t value) {
+    for (size_t index = 0; index < sizeof(value); index++) {
+        bytes.push_back(static_cast<uint8_t>((value >> (index * 8)) & 0xFF));
+    }
+}
+
+static std::vector<uint8_t> MakeEmptyResumeManifestV4ReferenceFixture() {
+    std::vector<uint8_t> bytes;
+    AppendAnalysisCacheV1Int32(bytes, 4); // resume-dir manifest version
+    AppendAnalysisCacheV1Uint64(bytes, 0); // source size
+    AppendAnalysisCacheV1Uint64(bytes, 0); // source write time
+    AppendAnalysisCacheV1Int32(bytes, 1); // requested service ID
+    bytes.insert(bytes.end(), 4, 0); // captions, tsreplace, chapter, PMT cut
+    AppendAnalysisCacheV1Uint64(bytes, 0); // PMT head rate
+    AppendAnalysisCacheV1Uint64(bytes, 0); // PMT tail rate
+    AppendAnalysisCacheV1Uint64(bytes, 0); // logo path count
+    AppendAnalysisCacheV1Uint64(bytes, 0); // erase-logo path count
+    bytes.insert(bytes.end(), 4, 0); // ignore-no-logo and related flags
+    for (int index = 0; index < 8; index++) AppendAnalysisCacheV1Int32(bytes, 0); // auto-logo settings
+    AppendAnalysisCacheV1Int32(bytes, 1); // actual service ID
+    AppendAnalysisCacheV1Uint64(bytes, 0); // packet count
+    AppendAnalysisCacheV1Uint64(bytes, 0); // scramble count
+    AppendAnalysisCacheV1Uint64(bytes, 0); // total video size
+    AppendAnalysisCacheV1Uint64(bytes, 0); // splitter source size
+    AppendAnalysisCacheV1Int32(bytes, 0); // DRCS map count
+    AppendAnalysisCacheV1Int32(bytes, 0); // video count
+    return bytes;
+}
+
+bool TestResumeManifestV4RemainsReadable(tstring& diagnostic) {
+    TempDirectory resumeDir;
+    TempFile resumeManifest(resumeDir.path(), _T("resume.dat"));
+    const auto fixture = MakeEmptyResumeManifestV4ReferenceFixture();
+    resumeManifest.write(fixture);
+    if (!Expect(ReadResumeManifestForTest(resumeManifest.path().c_str()) == 0,
+        _T("既存version 4のresume-dir manifestを読み込めません"), diagnostic)) return false;
+
+    const auto analysisCachePath = (resumeDir.path() / _T("program.ts.amt_analysis.dat")).native();
+    if (!Expect(AnalysisCachePathConflictsWithResumeManifestForTest(
+            analysisCachePath.c_str(), resumeDir.path().native().c_str()) == 0,
+        _T("resume.datと別名の解析キャッシュを衝突扱いしました"), diagnostic)) return false;
+
+    std::vector<tstring> args = {
+        _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+        _T("--resume-dir"), resumeDir.path().native(),
+        _T("--analysis-cache"), analysisCachePath,
+    };
+    if (!ExpectCommandLineStatus(args, 0, _T("v4 resume-dirと独立した解析キャッシュ"), diagnostic)) return false;
+    return Expect(resumeManifest.read() == fixture,
+        _T("独立した解析キャッシュを指定した際に既存のresume.datが変化しました"), diagnostic);
+}
+
+bool TestAnalysisCacheResumePathCollision(tstring& diagnostic) {
+    TempDirectory resumeDir(std::filesystem::current_path());
+    const auto resumeManifestPath = resumeDir.path() / _T("resume.dat");
+    const auto expectRejected = [&](const tstring& cachePath, const bool noRemoveTmp, const TCHAR* label) {
+        std::vector<tstring> args = {
+            _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+            _T("--resume-dir"), resumeDir.path().native(),
+            _T("--analysis-cache"), cachePath,
+        };
+        if (noRemoveTmp) args.push_back(_T("--no-remove-tmp"));
+        if (!ExpectCommandLineStatus(args, 1, label, diagnostic)) return false;
+        return Expect(std::filesystem::is_directory(resumeDir.path())
+            && !std::filesystem::exists(resumeManifestPath),
+            _T("衝突拒否時に空のresume-dirまたはresume.datが変更されました"), diagnostic);
+    };
+
+    const tstring absoluteCachePath = resumeManifestPath.native();
+    for (const bool noRemoveTmp : { false, true }) {
+        if (!expectRejected(absoluteCachePath, noRemoveTmp,
+            _T("resume.datがまだない衝突pathを拒否できません"))) return false;
+    }
+
+    const auto relativeCachePath = resumeManifestPath.lexically_relative(std::filesystem::current_path());
+    if (!Expect(!relativeCachePath.empty(), _T("一時ディレクトリを相対pathへ変換できません"), diagnostic)) return false;
+    if (!expectRejected(relativeCachePath.native(), false,
+        _T("相対pathで指定したresume.dat衝突を拒否できません"))) return false;
+
+#ifdef _WIN32
+    const std::vector<tstring> win32AliasNames = {
+        _T("RESUME.DAT"), _T("resume.dat."), _T("resume.dat "),
+        _T("resume.dat::$DATA"), _T("resume.dat:"),
+    };
+    for (const auto& aliasName : win32AliasNames) {
+        const auto aliasPath = (resumeDir.path() / aliasName).native();
+        if (!expectRejected(aliasPath, false,
+            _T("manifest未作成時にWindowsのcase/trailing-space-dot/ADS aliasを拒否できません"))) return false;
+    }
+#endif
+
+    const std::vector<uint8_t> sentinel = { 0x52, 0x45, 0x53, 0x55, 0x4D, 0x45, 0x00, 0xFF };
+    {
+        std::ofstream output(resumeManifestPath, std::ios::binary | std::ios::trunc);
+        output.write(reinterpret_cast<const char*>(sentinel.data()), static_cast<std::streamsize>(sentinel.size()));
+        if (!Expect(output.good(), _T("resume.dat sentinelを書けません"), diagnostic)) return false;
+    }
+    const auto unchangedSentinel = [&]() {
+        std::ifstream input(resumeManifestPath, std::ios::binary);
+        return std::vector<uint8_t>(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+    };
+    for (const bool noRemoveTmp : { false, true }) {
+        std::vector<tstring> args = {
+            _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+            _T("--resume-dir"), resumeDir.path().native(),
+            _T("--analysis-cache"), absoluteCachePath,
+        };
+        if (noRemoveTmp) args.push_back(_T("--no-remove-tmp"));
+        if (!ExpectCommandLineStatus(args, 1, _T("既存resume.datとの衝突を拒否できません"), diagnostic)) return false;
+        if (!Expect(unchangedSentinel() == sentinel,
+            _T("衝突拒否時に既存resume.datが上書きされました"), diagnostic)) return false;
+    }
+
+#ifdef _WIN32
+    for (const auto& aliasName : win32AliasNames) {
+        const auto aliasPath = (resumeDir.path() / aliasName).native();
+        std::vector<tstring> aliasArgs = {
+            _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+            _T("--resume-dir"), resumeDir.path().native(),
+            _T("--analysis-cache"), aliasPath,
+        };
+        if (!ExpectCommandLineStatus(aliasArgs, 1,
+            _T("既存manifestに対するWindowsのcase/trailing-space-dot/ADS aliasを拒否できません"), diagnostic)) return false;
+        if (!Expect(unchangedSentinel() == sentinel,
+            _T("Windows path aliasの拒否時に既存resume.datが変化しました"), diagnostic)) return false;
+    }
+#endif
+
+    const auto notAdoptedResumeDir = resumeDir.path() / _T("not-created");
+    std::vector<tstring> notAdoptedArgs = {
+        _T("-i"), _T("input.ts"), _T("-o"), _T("output.mp4"),
+        _T("--resume-dir"), notAdoptedResumeDir.native(),
+        _T("--analysis-cache"), (notAdoptedResumeDir / _T("resume.dat")).native(),
+    };
+    return ExpectCommandLineStatus(notAdoptedArgs, 0,
+        _T("存在せず再利用されないresume-dirの仮想manifestを誤拒否しました"), diagnostic);
+}
+
+static void AppendAnalysisCacheV1LogoEntry(
+    std::vector<uint8_t>& bytes, const std::string& filename, const uint8_t hashStart) {
+    AppendAnalysisCacheV1Uint32(bytes, static_cast<uint32_t>(filename.size()));
+    bytes.insert(bytes.end(), filename.begin(), filename.end());
+    for (uint32_t index = 0; index < 32; index++) {
+        bytes.push_back(static_cast<uint8_t>(hashStart + index));
+    }
+}
+
+static std::vector<uint8_t> MakeAnalysisCacheV1LogoTableOrderFixture() {
+    const auto& referenceBytes = AnalysisCacheV1ReferenceFixture();
+    std::vector<uint8_t> bytes(referenceBytes.begin(), referenceBytes.begin() + ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET);
+    AppendAnalysisCacheV1Uint32(bytes, 3); // 通常候補、消去候補、映像選択の初出順
+    bytes.insert(bytes.end(), referenceBytes.begin() + ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET,
+        referenceBytes.begin() + ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET);
+    AppendAnalysisCacheV1LogoEntry(bytes, "erase.lgd", 0x20);
+    AppendAnalysisCacheV1LogoEntry(bytes, "selected.lgd", 0x40);
+
+    AppendAnalysisCacheV1Uint32(bytes, 1); // detection candidates
+    AppendAnalysisCacheV1Uint32(bytes, 0);
+    AppendAnalysisCacheV1Uint32(bytes, 1); // erase candidates
+    AppendAnalysisCacheV1Uint32(bytes, 1);
+    AppendAnalysisCacheV1Uint32(bytes, 2); // videos
+    AppendAnalysisCacheV1Int32(bytes, 1234);
+    AppendAnalysisCacheV1Int32(bytes, 2);
+    AppendAnalysisCacheV1Uint32(bytes, 2); // 走査範囲: [0,10), [20,30)
+    AppendAnalysisCacheV1Int32(bytes, 0);
+    AppendAnalysisCacheV1Int32(bytes, 10);
+    AppendAnalysisCacheV1Int32(bytes, 20);
+    AppendAnalysisCacheV1Int32(bytes, 30);
+    AppendAnalysisCacheV1Uint64(bytes, 4);
+    bytes.insert(bytes.end(), { 0x00, 0x7F, 0x80, 0xFF });
+    AppendAnalysisCacheV1Int32(bytes, 42);
+    AppendAnalysisCacheV1Int32(bytes, -1);
+    AppendAnalysisCacheV1Uint32(bytes, 0); // 未選択videoは走査範囲なし
+    AppendAnalysisCacheV1Uint64(bytes, 0);
+    return bytes;
+}
+
+bool TestAnalysisCacheV1LogoTableOrderRoundTrip(tstring& diagnostic) {
+    const auto fixture = MakeAnalysisCacheV1LogoTableOrderFixture();
+    if (!Expect(fixture.size() == 347,
+        _T("複数ロゴ候補・範囲・未選択video fixtureの長さが347 byteではありません"), diagnostic)) return false;
+
+    TempFile input(_T("analysis_cache_v1_logo_table_order.dat"));
+    TempFile output(_T("analysis_cache_v1_logo_table_roundtrip.dat"));
+    input.write(fixture);
+    const int roundTripStatus = RoundTripAnalysisCacheForTest(input.path().c_str(), output.path().c_str());
+    if (!Expect(roundTripStatus == 0,
+        _T("複数ロゴ候補・範囲を含む解析キャッシュのreader/writer round-tripが失敗しました"), diagnostic)) return false;
+    if (!Expect(output.read() == fixture,
+        _T("ロゴtable順、candidate index、video選択、scan range、LogoFrame bytesがround-tripで変化しました"), diagnostic)) return false;
+
+    char settingsFilename[64] = {};
+    char videoFilename[64] = {};
+    int64_t sourceFileSize = 0, sourceWriteTimeFileTime = 0;
+    int32_t requestedServiceId = 0, serviceId = 0, videoFrameCount = 0;
+    uint8_t logoFrameBytes[16] = {};
+    size_t logoFrameSize = 0;
+    const uint8_t expectedLogoFrame[] = { 0x00, 0x7F, 0x80, 0xFF };
+    const int readStatus = ReadAnalysisCacheForNativeTest(input.path(),
+        settingsFilename, sizeof(settingsFilename), videoFilename, sizeof(videoFilename),
+        &sourceFileSize, &sourceWriteTimeFileTime, &requestedServiceId, &serviceId,
+        &videoFrameCount, logoFrameBytes, sizeof(logoFrameBytes), &logoFrameSize);
+    return Expect(readStatus == 0
+        && std::string(settingsFilename) == AnalysisCacheSampleLogoFilenameUtf8()
+        && std::string(videoFilename) == "selected.lgd"
+        && videoFrameCount == 1234 && logoFrameSize == 4
+        && std::memcmp(logoFrameBytes, expectedLogoFrame, sizeof(expectedLogoFrame)) == 0,
+        _T("通常候補と選択済みロゴがtable indexから解決されません"), diagnostic);
+}
+
+static void SetAnalysisCacheUint32LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const uint32_t value) {
+    for (size_t index = 0; index < sizeof(value); index++) {
+        bytes[offset + index] = static_cast<uint8_t>((value >> (index * 8)) & 0xFF);
+    }
+}
+
+static void SetAnalysisCacheInt32LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const int32_t value) {
+    SetAnalysisCacheUint32LittleEndian(bytes, offset, static_cast<uint32_t>(value));
+}
+
+static void SetAnalysisCacheUint64LittleEndian(std::vector<uint8_t>& bytes, const size_t offset, const uint64_t value) {
+    for (size_t index = 0; index < sizeof(value); index++) {
+        bytes[offset + index] = static_cast<uint8_t>((value >> (index * 8)) & 0xFF);
+    }
+}
+
+bool TestAnalysisCacheV1RejectsInvalidWire(tstring& diagnostic) {
+    const auto& referenceBytes = AnalysisCacheV1ReferenceFixture();
+    constexpr uint32_t MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT_FOR_TEST = 3U * 4096U;
+
+    auto invalidUtf8 = referenceBytes;
+    invalidUtf8[ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET] = 0xFF;
+    if (!ExpectAnalysisCacheReadRejected(invalidUtf8, _T("不正UTF-8を含む解析キャッシュを受理しました"), diagnostic)) return false;
+
+    auto embeddedNul = referenceBytes;
+    embeddedNul[ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET + 11] = 0x00;
+    if (!ExpectAnalysisCacheReadRejected(embeddedNul, _T("NULを含むUTF-8 basenameを受理しました"), diagnostic)) return false;
+
+    auto pathInBasename = referenceBytes;
+    pathInBasename[ANALYSIS_CACHE_V1_LOGO_FILENAME_OFFSET + 10] = '/';
+    if (!ExpectAnalysisCacheReadRejected(pathInBasename, _T("path成分を含むlogo basenameを受理しました"), diagnostic)) return false;
+
+    auto invalidBool = referenceBytes;
+    invalidBool[ANALYSIS_CACHE_V1_CAPTIONS_PARSED_OFFSET] = 2;
+    if (!ExpectAnalysisCacheReadRejected(invalidBool, _T("0/1以外のbool値を受理しました"), diagnostic)) return false;
+
+    auto truncated = referenceBytes;
+    truncated.pop_back();
+    if (!ExpectAnalysisCacheReadRejected(truncated, _T("末尾が切れた解析キャッシュを受理しました"), diagnostic)) return false;
+
+    auto trailingByte = referenceBytes;
+    trailingByte.push_back(0);
+    if (!ExpectAnalysisCacheReadRejected(trailingByte, _T("未解釈の末尾byteを含む解析キャッシュを受理しました"), diagnostic)) return false;
+
+    auto oversizedString = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(oversizedString, ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET, 1024 * 1024 + 1);
+    if (!ExpectAnalysisCacheReadRejected(oversizedString, _T("上限を超えるUTF-8文字列長を受理しました"), diagnostic)) return false;
+
+    auto oversizedLogoCount = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(oversizedLogoCount, ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET,
+        MAX_ANALYSIS_CACHE_LOGO_TABLE_COUNT_FOR_TEST + 1);
+    if (!ExpectAnalysisCacheReadRejected(oversizedLogoCount, _T("上限を超えるロゴtable数を受理しました"), diagnostic)) return false;
+
+    auto oversizedDetectionCount = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(oversizedDetectionCount, ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET, 4097);
+    if (!ExpectAnalysisCacheReadRejected(oversizedDetectionCount, _T("上限を超える通常候補数を受理しました"), diagnostic)) return false;
+
+    auto duplicateLogoName = referenceBytes;
+    const std::vector<uint8_t> duplicateLogoEntry(
+        referenceBytes.begin() + ANALYSIS_CACHE_V1_LOGO_ENTRY_OFFSET,
+        referenceBytes.begin() + ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET);
+    duplicateLogoName.insert(duplicateLogoName.begin() + ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET,
+        duplicateLogoEntry.begin(), duplicateLogoEntry.end());
+    SetAnalysisCacheUint32LittleEndian(duplicateLogoName, ANALYSIS_CACHE_V1_LOGO_TABLE_COUNT_OFFSET, 2);
+    if (!ExpectAnalysisCacheReadRejected(duplicateLogoName, _T("重複basenameを持つlogo tableを受理しました"), diagnostic)) return false;
+
+    auto invalidDetectionIndex = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(invalidDetectionIndex, ANALYSIS_CACHE_V1_DETECTION_INDEX_OFFSET, 1);
+    if (!ExpectAnalysisCacheReadRejected(invalidDetectionIndex, _T("table範囲外の通常候補indexを受理しました"), diagnostic)) return false;
+
+    auto duplicateDetectionIndex = referenceBytes;
+    duplicateDetectionIndex.insert(duplicateDetectionIndex.begin() + ANALYSIS_CACHE_V1_ERASE_COUNT_OFFSET,
+        { 0x00, 0x00, 0x00, 0x00 });
+    SetAnalysisCacheUint32LittleEndian(duplicateDetectionIndex, ANALYSIS_CACHE_V1_DETECTION_COUNT_OFFSET, 2);
+    if (!ExpectAnalysisCacheReadRejected(duplicateDetectionIndex, _T("重複通常候補indexを受理しました"), diagnostic)) return false;
+
+    auto invalidEraseIndex = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(invalidEraseIndex, ANALYSIS_CACHE_V1_ERASE_COUNT_OFFSET, 1);
+    invalidEraseIndex.insert(invalidEraseIndex.begin() + ANALYSIS_CACHE_V1_VIDEO_COUNT_OFFSET,
+        { 0x01, 0x00, 0x00, 0x00 });
+    if (!ExpectAnalysisCacheReadRejected(invalidEraseIndex, _T("table範囲外の消去候補indexを受理しました"), diagnostic)) return false;
+
+    auto invalidVideoCount = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(invalidVideoCount, ANALYSIS_CACHE_V1_VIDEO_COUNT_OFFSET, 4097);
+    if (!ExpectAnalysisCacheReadRejected(invalidVideoCount, _T("上限を超えるvideo数を受理しました"), diagnostic)) return false;
+
+    auto negativeFrameCount = referenceBytes;
+    SetAnalysisCacheInt32LittleEndian(negativeFrameCount, ANALYSIS_CACHE_V1_VIDEO_FRAME_COUNT_OFFSET, -1);
+    if (!ExpectAnalysisCacheReadRejected(negativeFrameCount, _T("負のframe countを受理しました"), diagnostic)) return false;
+
+    auto negativeDrcsCount = referenceBytes;
+    SetAnalysisCacheInt32LittleEndian(negativeDrcsCount, ANALYSIS_CACHE_V1_NO_DRCS_MAP_COUNT_OFFSET, -1);
+    if (!ExpectAnalysisCacheReadRejected(negativeDrcsCount, _T("負のDRCS未登録数を受理しました"), diagnostic)) return false;
+
+    auto nonFiniteRate = referenceBytes;
+    SetAnalysisCacheUint64LittleEndian(nonFiniteRate, ANALYSIS_CACHE_V1_PMTCUT_SIDE_RATE_OFFSET, 0x7FF8000000000000ULL);
+    if (!ExpectAnalysisCacheReadRejected(nonFiniteRate, _T("有限値でないPMT cut side rateを受理しました"), diagnostic)) return false;
+
+    auto oversizedPayload = referenceBytes;
+    SetAnalysisCacheUint64LittleEndian(oversizedPayload,
+        ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET, 64ULL * 1024 * 1024 + 1);
+    if (!ExpectAnalysisCacheReadRejected(oversizedPayload, _T("上限を超えるLogoFrame長を受理しました"), diagnostic)) return false;
+
+    auto wrongVersion = referenceBytes;
+    wrongVersion[ANALYSIS_CACHE_V1_VERSION_OFFSET] = 2;
+    if (!ExpectAnalysisCacheReadRejected(wrongVersion, _T("未対応versionの解析キャッシュを受理しました"), diagnostic)) return false;
+
+    auto invalidSelectedIndex = referenceBytes;
+    SetAnalysisCacheInt32LittleEndian(invalidSelectedIndex, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, 1);
+    if (!ExpectAnalysisCacheReadRejected(invalidSelectedIndex, _T("table範囲外のselected logo indexを受理しました"), diagnostic)) return false;
+
+    auto selectedIndexBelowNone = referenceBytes;
+    SetAnalysisCacheInt32LittleEndian(selectedIndexBelowNone, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, -2);
+    if (!ExpectAnalysisCacheReadRejected(selectedIndexBelowNone, _T("-1より小さいselected logo indexを受理しました"), diagnostic)) return false;
+
+    auto excessiveRangeCount = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(excessiveRangeCount, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1235);
+    if (!ExpectAnalysisCacheReadRejected(excessiveRangeCount, _T("frame countを超えるscan range数を受理しました"), diagnostic)) return false;
+
+    auto unselectedWithRange = referenceBytes;
+    SetAnalysisCacheInt32LittleEndian(unselectedWithRange, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, -1);
+    SetAnalysisCacheUint32LittleEndian(unselectedWithRange, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
+    if (!ExpectAnalysisCacheReadRejected(unselectedWithRange, _T("未選択videoのscan rangeを受理しました"), diagnostic)) return false;
+
+    auto invalidRangeBounds = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(invalidRangeBounds, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
+    invalidRangeBounds.insert(invalidRangeBounds.begin() + ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET,
+        { 0x0A, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00 }); // start=10, endExclusive=2
+    if (!ExpectAnalysisCacheReadRejected(invalidRangeBounds, _T("start>=endExclusiveのscan rangeを受理しました"), diagnostic)) return false;
+
+    auto rangeBeyondFrameCount = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(rangeBeyondFrameCount, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 1);
+    rangeBeyondFrameCount.insert(rangeBeyondFrameCount.begin() + ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET,
+        { 0x00, 0x00, 0x00, 0x00, 0xD3, 0x04, 0x00, 0x00 }); // [0,1235), frame count=1234
+    if (!ExpectAnalysisCacheReadRejected(rangeBeyondFrameCount, _T("frame countを超えるscan range endを受理しました"), diagnostic)) return false;
+
+    auto overlappingRanges = referenceBytes;
+    SetAnalysisCacheUint32LittleEndian(overlappingRanges, ANALYSIS_CACHE_V1_VIDEO_SCAN_RANGE_COUNT_OFFSET, 2);
+    overlappingRanges.insert(overlappingRanges.begin() + ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET,
+        { 0x00, 0x00, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00,
+          0x09, 0x00, 0x00, 0x00, 0x0F, 0x00, 0x00, 0x00 }); // [0,10), [9,15)
+    if (!ExpectAnalysisCacheReadRejected(overlappingRanges, _T("重複scan rangeを受理しました"), diagnostic)) return false;
+
+    auto selectedWithoutPayload = referenceBytes;
+    SetAnalysisCacheUint64LittleEndian(selectedWithoutPayload, ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_SIZE_OFFSET, 0);
+    selectedWithoutPayload.resize(ANALYSIS_CACHE_V1_VIDEO_LOGO_FRAME_OFFSET);
+    if (!ExpectAnalysisCacheReadRejected(selectedWithoutPayload, _T("LogoFrame payloadのないselected videoを受理しました"), diagnostic)) return false;
+
+    auto unselectedWithPayload = referenceBytes;
+    SetAnalysisCacheInt32LittleEndian(unselectedWithPayload, ANALYSIS_CACHE_V1_VIDEO_SELECTED_LOGO_OFFSET, -1);
+    return ExpectAnalysisCacheReadRejected(unselectedWithPayload,
+        _T("selected logoなしのvideoへpayloadを保存した解析キャッシュを受理しました"), diagnostic);
+}
+
+static int RebaseLogoPathsForNativeTest(
+    const std::vector<tstring>& savedLogoFilenames,
+    const std::vector<tstring>& currentLogoPaths,
+    const std::vector<tstring>& videoLogoFilenames,
+    const tstring& eraseLogoPath,
+    std::string& output) {
+    std::vector<const tchar*> savedPointers, currentPointers, videoPointers;
+    for (const auto& filename : savedLogoFilenames) savedPointers.push_back(filename.c_str());
+    for (const auto& path : currentLogoPaths) currentPointers.push_back(path.c_str());
+    for (const auto& filename : videoLogoFilenames) videoPointers.push_back(filename.c_str());
+    char buffer[4096] = {};
+    size_t outputLength = 0;
+    const int status = RebaseAnalysisCacheLogoPathsForTest(
+        savedPointers.data(), savedPointers.size(),
+        currentPointers.data(), currentPointers.size(),
+        videoPointers.data(), videoPointers.size(),
+        eraseLogoPath.c_str(), buffer, sizeof(buffer), &outputLength);
+    if (status == 0) output.assign(buffer, outputLength);
+    return status;
+}
+
+static int ValidateAnalysisCacheLogoFilenameForNativeTest(const tstring& filename) {
+    return ValidateAnalysisCacheLogoFilenameForTest(filename.data(), filename.size());
+}
+
+bool TestAnalysisCacheLogoFilenameRebase(tstring& diagnostic) {
+    TempDirectory directory(std::filesystem::current_path());
+    TempFile selectedLogo(directory.path(), _T("selected_日本.lgd"));
+    TempFile secondLogo(directory.path(), _T("second.lgd"));
+    TempFile otherLogo(directory.path(), _T("other.lgd"));
+    selectedLogo.write({ 0x78 });
+    secondLogo.write({ 0x79 });
+    otherLogo.write({ 0x7A });
+
+    const tstring selectedFilename = _T("selected_日本.lgd");
+    const std::vector<tstring> savedFilenames = { selectedFilename };
+    const std::vector<tstring> currentPaths = { selectedLogo.path() };
+    const std::vector<tstring> videoFilenames = { selectedFilename };
+    std::string output;
+    int status = RebaseLogoPathsForNativeTest(savedFilenames, currentPaths, videoFilenames, tstring(), output);
+    const std::string currentUtf8 = ResumeTestPathToUtf8(selectedLogo.path());
+    const auto canonicalDirectory = std::filesystem::canonical(directory.path());
+    const auto canonicalSelectedLogoPath = canonicalDirectory / std::filesystem::path(selectedFilename);
+    const std::string canonicalSelectedUtf8 = ResumeTestPathToUtf8(canonicalSelectedLogoPath.native());
+    if (!Expect(status == 0 && output == currentUtf8 + "\n" + canonicalSelectedUtf8,
+        _T("日本語logo basenameを現在の設定pathへ解決できません"), diagnostic)) return false;
+
+    const auto relativeParent = directory.path() / _T("nested") / _T("deeper");
+    std::filesystem::create_directories(relativeParent);
+    const auto relativeLogoPath = std::filesystem::path(_T(".")) / directory.path().filename()
+        / _T("nested") / _T("deeper") / _T("..") / _T("..") / _T("selected_日本.lgd");
+    const tstring relativeLogoPathString = relativeLogoPath.native();
+    status = RebaseLogoPathsForNativeTest(savedFilenames, { relativeLogoPathString }, videoFilenames,
+        tstring(), output);
+    const std::string relativeLogoUtf8 = ResumeTestPathToUtf8(relativeLogoPathString);
+    if (!Expect(status == 0 && output == relativeLogoUtf8 + "\n" + canonicalSelectedUtf8,
+        _T("./ と nested ../ を含む現在のlogo pathを解決できません"), diagnostic)) return false;
+
+    {
+        TempDirectory bareDirectory(directory.path());
+        ScopedCurrentPath bareCurrentPath(bareDirectory.path());
+        const tstring bareFilename = _T("analysis_cache_logo_bare_current_path.lgd");
+        TempFile bareLogo(std::filesystem::current_path(), bareFilename.c_str());
+        bareLogo.write({ 0x7A });
+        status = RebaseLogoPathsForNativeTest({ bareFilename }, { bareFilename }, { bareFilename },
+            tstring(), output);
+        const std::string canonicalBareUtf8 = ResumeTestPathToUtf8(
+            (std::filesystem::canonical(std::filesystem::current_path()) / bareFilename).native());
+        if (!Expect(status == 0 && output == ResumeTestPathToUtf8(bareFilename) + "\n" + canonicalBareUtf8,
+            _T("parentが空のbare filenameをcurrent directoryから解決できません"), diagnostic)) return false;
+    }
+
+    if (!Expect(ValidateAnalysisCacheLogoFilenameForNativeTest(selectedFilename) == 0,
+        _T("日本語logo basenameを不正と判定しました"), diagnostic)) return false;
+    for (const auto& invalidFilename : { tstring(), tstring(_T(".")), tstring(_T("..")),
+        tstring(_T("../selected.lgd")), tstring(_T("folder/selected.lgd")),
+        tstring(_T("folder\\selected.lgd")), tstring(_T("C:relative.lgd")) }) {
+        if (!Expect(ValidateAnalysisCacheLogoFilenameForNativeTest(invalidFilename) != 0,
+            _T("path成分を含むlogo basenameを受理しました"), diagnostic)) return false;
+    }
+    tstring nulFilename = _T("selected");
+    nulFilename.push_back(static_cast<tchar>(0));
+    nulFilename += _T(".lgd");
+    if (!Expect(ValidateAnalysisCacheLogoFilenameForNativeTest(nulFilename) != 0,
+        _T("NULを含むlogo basenameを受理しました"), diagnostic)) return false;
+
+    const tstring autoFilename = _T("SID123-auto-20261104_010203.lgd");
+    TempFile autoLogo(directory.path(), autoFilename.c_str());
+    autoLogo.write({ 0x7B });
+    status = RebaseLogoPathsForNativeTest(savedFilenames, currentPaths, { autoFilename }, tstring(), output);
+    const std::string expectedAuto = currentUtf8 + "\n" + ResumeTestPathToUtf8(
+        (canonicalDirectory / autoFilename).native());
+    if (!Expect(status == 0 && output == expectedAuto,
+        _T("生成形式のSID-auto logo basenameを現在rootへ解決できません"), diagnostic)) return false;
+
+    const tstring wrongServiceAuto = _T("SID124-auto-20261104_010203.lgd");
+    TempFile wrongServiceAutoLogo(directory.path(), wrongServiceAuto.c_str());
+    wrongServiceAutoLogo.write({ 0x7C });
+    if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, currentPaths,
+        { wrongServiceAuto }, tstring(), output) != 0,
+        _T("別serviceIdのauto logoを受理しました"), diagnostic)) return false;
+
+    const tstring malformedAuto = _T("SID123-auto-not-a-timestamp.lgd");
+    TempFile malformedAutoLogo(directory.path(), malformedAuto.c_str());
+    malformedAutoLogo.write({ 0x7D });
+    if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, currentPaths,
+        { malformedAuto }, tstring(), output) != 0,
+        _T("生成形式でないauto logo basenameを受理しました"), diagnostic)) return false;
+
+    const std::vector<tstring> twoSavedFilenames = { selectedFilename, _T("second.lgd") };
+    TempDirectory otherDirectory;
+    TempFile otherSecondLogo(otherDirectory.path(), _T("second.lgd"));
+    otherSecondLogo.write({ 0x7E });
+    const auto equivalentRootSecondPath = directory.path() / _T("nested") / _T("..") / _T("second.lgd");
+    status = RebaseLogoPathsForNativeTest(twoSavedFilenames,
+        { selectedLogo.path(), equivalentRootSecondPath.native() }, { selectedFilename }, tstring(), output);
+    if (!Expect(status == 0 && output == currentUtf8 + "\n"
+        + ResumeTestPathToUtf8(equivalentRootSecondPath.native()) + "\n" + canonicalSelectedUtf8,
+        _T("構文上異なるが同一rootへ解決する複数logo設定を受理できません"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(twoSavedFilenames,
+        { selectedLogo.path(), otherSecondLogo.path() }, { selectedFilename }, tstring(), output) != 0,
+        _T("別rootに分かれたlogo設定を受理しました"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(twoSavedFilenames, { selectedLogo.path() },
+        { selectedFilename }, tstring(), output) != 0,
+        _T("logo設定数の不一致を受理しました"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(twoSavedFilenames,
+        { secondLogo.path(), selectedLogo.path() }, { selectedFilename }, tstring(), output) != 0,
+        _T("順序が入れ替わったlogo設定を受理しました"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, { otherLogo.path() },
+        videoFilenames, tstring(), output) != 0,
+        _T("saved/current basenameの不一致を受理しました"), diagnostic)) return false;
+    const tstring caseOnlyFilename = _T("Selected_日本.lgd");
+    if (!Expect(RebaseLogoPathsForNativeTest({ caseOnlyFilename }, currentPaths,
+        videoFilenames, tstring(), output) != 0,
+        _T("ロゴ設定のbasenameに大文字・小文字だけの差がある状態を受理しました"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, currentPaths,
+        { caseOnlyFilename }, tstring(), output) != 0,
+        _T("video basenameに大文字・小文字だけの差がある状態を受理しました"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(
+        { selectedFilename, selectedFilename },
+        { selectedLogo.path(), selectedLogo.path() },
+        { selectedFilename }, tstring(), output) != 0,
+        _T("重複するlogo basenameの衝突を受理しました"), diagnostic)) return false;
+    TempFile caseVariantLogo(directory.path(), caseOnlyFilename.c_str());
+    caseVariantLogo.write({ 0x7F });
+    if (!Expect(RebaseLogoPathsForNativeTest(
+        { selectedFilename, caseOnlyFilename },
+        { selectedLogo.path(), caseVariantLogo.path() },
+        { selectedFilename }, tstring(), output) != 0,
+        _T("ASCII大小文字だけが異なるlogo basenameの衝突を受理しました"), diagnostic)) return false;
+
+    const tstring missingPath = (directory.path() / _T("missing.lgd")).native();
+    if (!Expect(RebaseLogoPathsForNativeTest(
+        { _T("missing.lgd") }, { missingPath }, { _T("missing.lgd") }, tstring(), output) != 0,
+        _T("現在のlogo fileが欠落した設定を受理しました"), diagnostic)) return false;
+
+    TempDirectory symlinkRoot;
+    TempDirectory outsideRoot;
+    TempFile outsideLogo(outsideRoot.path(), _T("selected_日本.lgd"));
+    outsideLogo.write({ 0x7C });
+    TempFile sameRootTarget(symlinkRoot.path(), _T("target.lgd"));
+    sameRootTarget.write({ 0x7D });
+    const auto symlinkPath = symlinkRoot.path() / _T("selected_日本.lgd");
+    std::error_code symlinkError;
+    std::filesystem::create_symlink(std::filesystem::path(outsideLogo.path()), symlinkPath, symlinkError);
+    if (!symlinkError) {
+        if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, { symlinkPath.native() },
+            videoFilenames, tstring(), output) != 0,
+            _T("current logo root外を指すsymlinkを受理しました"), diagnostic)) return false;
+        const tstring aliasFilename = _T("alias.lgd");
+        const auto aliasPath = symlinkRoot.path() / aliasFilename;
+        std::error_code aliasError;
+        std::filesystem::create_symlink(std::filesystem::path(sameRootTarget.path()), aliasPath, aliasError);
+        if (!aliasError) {
+            status = RebaseLogoPathsForNativeTest({ aliasFilename }, { aliasPath.native() },
+                { aliasFilename }, tstring(), output);
+            const std::string expectedAliasOutput = ResumeTestPathToUtf8(aliasPath.native()) + "\n"
+                + ResumeTestPathToUtf8((std::filesystem::canonical(symlinkRoot.path()) / aliasFilename).native());
+            if (!Expect(status == 0 && output == expectedAliasOutput,
+                _T("同一root内のsymlinkで指定basenameを保てません"), diagnostic)) return false;
+        } else {
+            std::printf("SKIP: same-root symlink basename check unavailable: %s\n", aliasError.message().c_str());
+        }
+    } else {
+        std::printf("SKIP: root-escape symlink check unavailable: %s\n", symlinkError.message().c_str());
+    }
+
+    if (!Expect(RebaseLogoPathsForNativeTest({}, {}, { tstring() }, tstring(), output) == 0
+        && output.empty(), _T("logoなしの設定をfallbackと誤判定しました"), diagnostic)) return false;
+    if (!Expect(RebaseLogoPathsForNativeTest(savedFilenames, currentPaths, videoFilenames,
+        _T("erase.lgd"), output) != 0,
+        _T("追加ロゴ消し設定を解析キャッシュ再利用へ通しました"), diagnostic)) return false;
+    return true;
+}
+
+bool TestLogoOffInJLLegacyEquivalence(tstring& diagnostic) {
+    struct TestCase {
+        const TCHAR* name;
+        std::string contents;
+        int expected;
+    };
+    std::vector<TestCase> testCases = {
+        { _T("empty"), "", 0 },
+        { _T("no match"), "Set x 1\n", 0 },
+        { _T("exact match"), "LogoOff\n", 1 },
+        { _T("no final newline"), "LogoOff", 1 },
+        { _T("spaces"), " \tLogoOff \n", 1 },
+        { _T("comment only"), "# LogoOff\n", 0 },
+        { _T("comment after other text"), "Set x 1 # LogoOff\n", 0 },
+        { _T("inline comment after match"), "LogoOff # comment\n", 1 },
+        { _T("match after comment line"), "# LogoOff\nSet x 1\nLogoOff\n", 1 },
+        { _T("lower case"), "logooff\n", 0 },
+        { _T("upper case"), "LOGOOFF\n", 0 },
+        { _T("mixed case"), "LogoOFF\n", 0 },
+        { _T("substring"), "prefixLogoOffsuffix\n", 1 },
+        { _T("quoted substring"), "Set x \"LogoOff\"\n", 1 },
+        { _T("hash inside quotes still starts comment"), "Set x \"#LogoOff\"\n", 0 },
+        { _T("token split across lines"), "Logo\nOff\n", 0 },
+        { _T("CRLF"), "# LogoOff\r\nLogoOff\r\n", 1 },
+        { _T("UTF-8 BOM and Japanese"), std::string("\xEF\xBB\xBF") + "# ロゴ設定\nLogoOff\n", 1 },
+        { _T("match across File getline buffer"), std::string(196, 'x') + "LogoOff\n", 1 },
+        { _T("comment across File getline buffer"), "#" + std::string(400, 'x') + "LogoOff\n", 0 },
+    };
+
+    TempDirectory directory;
+    TempFile commandFile(directory.path(), _T("logooff.jl"));
+    for (const auto& testCase : testCases) {
+        const std::vector<uint8_t> expectedBytes(testCase.contents.begin(), testCase.contents.end());
+        if (testCase.contents.empty()) {
+            std::ofstream emptyFile(std::filesystem::path(commandFile.path()), std::ios::binary | std::ios::trunc);
+            if (!Expect(emptyFile.is_open(), _T("空のJL fixtureを作成できません"), diagnostic)) return false;
+        } else {
+            commandFile.write(expectedBytes);
+        }
+        if (!Expect(commandFile.read() == expectedBytes,
+            strsprintf(_T("fixtureを書き戻せません: %s"), testCase.name).c_str(), diagnostic)) return false;
+
+        int legacyOutcome = -1;
+        int currentOutcome = -1;
+        if (!Expect(CompareLogoOffInJLForTest(commandFile.path().c_str(), &legacyOutcome, &currentOutcome)
+            == LOGO_OFF_IN_JL_TEST_SUCCESS,
+            strsprintf(_T("LogoOff判定seamを実行できません: %s"), testCase.name).c_str(), diagnostic)) return false;
+        if (!Expect(legacyOutcome == testCase.expected,
+            strsprintf(_T("旧LogoOff判定が固定期待値と異なります: %s, result=%d"),
+                testCase.name, legacyOutcome).c_str(), diagnostic)) return false;
+        if (!Expect(currentOutcome == testCase.expected,
+            strsprintf(_T("現在のLogoOff判定が固定期待値と異なります: %s, result=%d"),
+                testCase.name, currentOutcome).c_str(), diagnostic)) return false;
+        if (!Expect(legacyOutcome == currentOutcome,
+            strsprintf(_T("旧・現在のLogoOff判定が異なります: %s, old=%d, current=%d"),
+                testCase.name, legacyOutcome, currentOutcome).c_str(), diagnostic)) return false;
+    }
+
+    const tstring missingPath = (directory.path() / _T("missing.jl")).native();
+    int legacyOutcome = -1;
+    int currentOutcome = -1;
+    if (!Expect(CompareLogoOffInJLForTest(missingPath.c_str(), &legacyOutcome, &currentOutcome)
+        == LOGO_OFF_IN_JL_TEST_SUCCESS,
+        _T("欠落JLファイルの判定seamを実行できません"), diagnostic)) return false;
+    if (!Expect(legacyOutcome == LOGO_OFF_IN_JL_TEST_IO_ERROR
+        && currentOutcome == LOGO_OFF_IN_JL_TEST_IO_ERROR && legacyOutcome == currentOutcome,
+        _T("欠落JLファイルのIOExceptionが旧・現在で一致しません"), diagnostic)) return false;
+
+    legacyOutcome = 71;
+    currentOutcome = 72;
+    return Expect(CompareLogoOffInJLForTest(nullptr, &legacyOutcome, &currentOutcome)
+        == LOGO_OFF_IN_JL_TEST_INVALID_ARGUMENT
+        && legacyOutcome == 71 && currentOutcome == 72,
+        _T("null pathを不正引数として拒否できません"), diagnostic);
+}
 
 // LogoHeaderのコンストラクタはDLL外へ公開されないため、領域だけ確保して窓口で初期化する
 struct LogoHeaderStorage {
@@ -4271,6 +5124,50 @@ bool TestLogoBackgroundRetry(tstring& diagnostic) {
     return true;
 }
 
+bool TestLogoFrameDeferredPreparation(tstring& diagnostic) {
+    constexpr int LOGO_W = 32, LOGO_H = 32, LOG_UV = 1;
+    constexpr int SIZE_Y = LOGO_W * LOGO_H;
+    constexpr int SIZE_UV = (LOGO_W >> LOG_UV) * (LOGO_H >> LOG_UV);
+    constexpr size_t PLANE_VALUES = (SIZE_Y + SIZE_UV * 2) * 2;
+    LogoHeaderStorage headerStorage;
+    InitLogoHeaderForTest(headerStorage.get(), LOGO_W, LOGO_H, LOG_UV, LOG_UV,
+        1920, 1080, 0, 0, "native deferred preparation test");
+    std::vector<float> planes(PLANE_VALUES, 0.0f);
+    for (int y = 0; y < LOGO_H; y++) {
+        for (int x = 0; x < LOGO_W; x++) {
+            const int index = x + y * LOGO_W;
+            const bool insideLogo = x >= 8 && x < 24 && y >= 8 && y < 24;
+            planes[index] = insideLogo ? 1.25f : 1.0f;
+            planes[SIZE_Y + index] = insideLogo ? -0.25f : 0.0f;
+        }
+    }
+    const int uvPlaneSize = SIZE_Y * 2;
+    const int vPlaneOffset = uvPlaneSize + SIZE_UV * 2;
+    for (int i = 0; i < SIZE_UV; i++) {
+        planes[uvPlaneSize + i] = 1.0f;
+        planes[vPlaneOffset + i] = 1.0f;
+    }
+
+    ScopedTempDirectory directory;
+    if (!Expect(directory.ok(), _T("一時ディレクトリを作成できません"), diagnostic)) return false;
+    TempFile logoFile(std::filesystem::path(directory.path()), _T("deferred.lgd"));
+    if (!Expect(SaveLogoForTest(logoFile.path().c_str(), headerStorage.get(), planes.data(), planes.size(), 0) == 0,
+        _T("遅延準備用ロゴを保存できません"), diagnostic)) return false;
+
+    int eagerMaxYSize = -1;
+    int deferredMaxYSizeBefore = -1;
+    int deferredMaxYSizeAfter = -1;
+    if (!Expect(CheckLogoFramePreparationForTest(logoFile.path().c_str(), &eagerMaxYSize,
+        &deferredMaxYSizeBefore, &deferredMaxYSizeAfter) == 0,
+        _T("LogoFrame準備確認seamを実行できません"), diagnostic)) return false;
+    if (eagerMaxYSize != SIZE_Y || deferredMaxYSizeBefore != 0 || deferredMaxYSizeAfter != SIZE_Y) {
+        diagnostic = strsprintf(_T("LogoFrame準備サイズが不正です: 通常=%d, 遅延前=%d, 遅延後=%d"),
+            eagerMaxYSize, deferredMaxYSizeBefore, deferredMaxYSizeAfter);
+        return false;
+    }
+    return true;
+}
+
 bool TestLogoFile(tstring& diagnostic) {
     constexpr int LOGO_W = 8, LOGO_H = 4, LOG_UV = 1;
     constexpr size_t SIZE_Y = LOGO_W * LOGO_H;
@@ -4555,6 +5452,13 @@ constexpr TestCase TEST_CASES[] = {
     { _T("audio_silent_adts_bytes"), TestAudioSilentAdtsBytes },
     { _T("audio_channel_conversion"), TestAudioChannelConversion },
     { _T("subprocess_start_order"), TestSubProcessStart },
+    { _T("analysis_cache_v1_wire_reference"), TestAnalysisCacheV1WireReference },
+    { _T("resume_manifest_v4_remains_readable"), TestResumeManifestV4RemainsReadable },
+    { _T("analysis_cache_resume_path_collision"), TestAnalysisCacheResumePathCollision },
+    { _T("analysis_cache_v1_logo_table_order_round_trip"), TestAnalysisCacheV1LogoTableOrderRoundTrip },
+    { _T("analysis_cache_v1_rejects_invalid_wire"), TestAnalysisCacheV1RejectsInvalidWire },
+    { _T("analysis_cache_logo_filename_rebase"), TestAnalysisCacheLogoFilenameRebase },
+    { _T("cm_logo_off_in_jl_legacy_equivalence"), TestLogoOffInJLLegacyEquivalence },
     { _T("command_line_arguments"), TestCommandLineArguments },
     { _T("source_dat_serialization"), TestSourceDatSerialization },
     { _T("command_line_executable_search"), TestCommandLineExecutableSearch },
@@ -4585,6 +5489,7 @@ constexpr TestCase TEST_CASES[] = {
     { _T("audio_track_metadata"), TestAudioTrackMetadata },
     { _T("arib_string"), TestAribString },
     { _T("logo_file"), TestLogoFile },
+    { _T("logo_frame_deferred_preparation"), TestLogoFrameDeferredPreparation },
     { _T("logo_correlation_fusion"), TestLogoCorrelationFusion },
     { _T("logo_background_retry"), TestLogoBackgroundRetry },
     { _T("logo_collect_partition"), TestLogoCollectPartition },

@@ -171,6 +171,8 @@ static void printHelp(const tchar* bin) {
         "  --no-remove-tmp     一時ファイルを削除せずに残す\n"
         "                      デフォルトは60fpsタイミングで生成\n"
         "  --resume-dir <パス> 保存済み一時フォルダを再利用する\n"
+        "  --analysis-cache <パス> ロゴ解析結果を保存・再利用する\n"
+        "                      ChapterExeとJLSは通常どおり実行する\n"
         "  --timefactor <数値>  x265やNVEncで疑似VFRレートコントロールするときの時間レートファクター[0.25]\n"
         "  --pmt-cut <数値>:<数値>  PMT変更でCM認識するときの最大CM認識時間割合。全再生時間に対する割合で指定する。\n"
         "                      例えば 0.1:0.2 とすると開始10%%までにPMT変更があった場合はそのPMT変更までをCM認識する。\n"
@@ -715,6 +717,10 @@ static void parseOneOption(int argc, const tchar* argv[], int& i, Config& conf, 
         conf.resumeDir = pathNormalize(getParam(argc, argv, i++));
         return;
     }
+    if (key == _T("--analysis-cache")) {
+        conf.analysisCachePath = pathNormalize(getParam(argc, argv, i++));
+        return;
+    }
     if (key == _T("--copy-trimavs")) {
         conf.copyTrimAVS = true;
         return;
@@ -1151,6 +1157,14 @@ static std::unique_ptr<ConfigWrapper> parseArgs(AMTContext& ctx, int argc, const
         conf.srcFilePathOrg = conf.srcFilePath;
     }
 
+    validateAnalysisCachePathConflict(conf.analysisCachePath, conf.resumeDir);
+
+    if (!conf.analysisCachePath.empty()
+        && (rgy_path_is_same(conf.analysisCachePath, conf.srcFilePath)
+            || rgy_path_is_same(conf.analysisCachePath, conf.srcFilePathOrg))) {
+        THROW(ArgumentException, "解析キャッシュの出力先に入力TSは指定できません");
+    }
+
     return std::unique_ptr<ConfigWrapper>(new ConfigWrapper(ctx, conf));
 }
 
@@ -1228,6 +1242,8 @@ static int parseCommandLineForTest(int argc, const tchar* const* argv,
         addInt(_T("sar_y"), setting->getUserSAR().second);
         add(_T("logo"), join(setting->getLogoPath()));
         add(_T("erase_logo"), join(setting->getEraseLogoPath()));
+        add(_T("resume_dir"), setting->getResumeDir());
+        add(_T("analysis_cache"), setting->getAnalysisCachePath());
         *outputLength = text.size();
         if (output == nullptr || outputCapacity < text.size() + 1) return RESULT_BUFFER_TOO_SMALL;
         std::copy(text.begin(), text.end(), output);

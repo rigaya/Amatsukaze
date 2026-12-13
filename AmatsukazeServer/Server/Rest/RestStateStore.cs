@@ -1048,6 +1048,7 @@ namespace Amatsukaze.Server.Rest
                         case ProcMode.FilterAdjust:
                             return "TS解析中→" + (item.ConsoleId + 1);
                         case ProcMode.TrimAdjust:
+                            return "カット調整中→" + (item.ConsoleId + 1);
                         case ProcMode.CMCheck:
                             return "CM解析中→" + (item.ConsoleId + 1);
                         case ProcMode.DrcsCheck:

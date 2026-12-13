@@ -921,6 +921,10 @@ tstring ConfigWrapper::getResumeDir() const {
     return conf.resumeDir;
 }
 
+tstring ConfigWrapper::getAnalysisCachePath() const {
+    return conf.analysisCachePath;
+}
+
 tstring ConfigWrapper::getSrcFilePath() const {
     return conf.srcFilePath;
 }
