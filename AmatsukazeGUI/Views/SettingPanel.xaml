@@ -427,6 +427,10 @@
                     <CheckBox Height="22" Margin="10,5,0,0"
                               Content="Trim・分割点情報を入力ディレクトリにコピーする(CM解析のみ実行の場合のみ)"
                               IsChecked="{Binding Model.Setting.CopyTrimAVS, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <CheckBox Height="22" Margin="10,5,0,0"
+                              Content="chapter_exeの解析結果を入力ディレクトリに出力する"
+                              ToolTip="入力ファイル名.chapter_exe&lt;映像番号&gt;.txt として出力します"
+                              IsChecked="{Binding Model.Setting.OutputChapterExe, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                 </StackPanel>
 
                 <TextBlock Grid.Row="10" Grid.Column="0" Text="エンコード後設定" HorizontalAlignment="Right" VerticalAlignment="Center"/>

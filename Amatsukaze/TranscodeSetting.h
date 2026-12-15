@@ -339,6 +339,8 @@ struct Config {
     tstring divFilePath;
     // CM解析のみ実行時にTrim・分割点情報を入力ディレクトリへコピーする
     bool copyTrimAVS;
+    // chapter_exeの解析結果を入力ディレクトリへ出力する
+    bool outputChapterExe;
     // 検出モード用
     int maxframes;
     // ホストプロセスとの通信用
@@ -552,6 +554,8 @@ public:
     tstring getTrimAVSPath() const;
     tstring getDivFilePath() const;
     bool isCopyTrimAVSEnabled() const;
+    bool isOutputChapterExeEnabled() const;
+    tstring getChapterExeOutputPath(int vindex) const;
 
     bool isWebVTTEnabled() const;
 

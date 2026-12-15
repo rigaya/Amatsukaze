@@ -4391,6 +4391,20 @@ namespace Amatsukaze.Models
         }
         #endregion
 
+        #region OutputChapterExe変更通知プロパティ
+        public bool OutputChapterExe
+        {
+            get { return Model.OutputChapterExe; }
+            set
+            {
+                if (Model.OutputChapterExe == value)
+                    return;
+                Model.OutputChapterExe = value;
+                RaisePropertyChanged();
+            }
+        }
+        #endregion
+
         #region TrimAdjustPreviewScaleMode変更通知プロパティ
         public int TrimAdjustPreviewScaleMode
         {

@@ -137,7 +137,8 @@ static void printHelp(const tchar* bin) {
         "  --whisper-parallel      Whisperによる字幕生成を映像エンコードと並列実行する\n"
         "  --trimavs <パス>    CMカット用Trim AVSファイルへのパス。メインファイルのCMカット出力でのみ使用される。\n"
         "  --divfile <パス>    出力分割点ファイルへのパス。メインファイルでのみ使用される。\n"
-        "  --copy-trimavs      CM解析のみ実行時にTrim・分割点情報を入力ディレクトリにコピーする\n"))
+        "  --copy-trimavs      CM解析のみ実行時にTrim・分割点情報を入力ディレクトリにコピーする\n"
+        "  --output-chapter-exe chapter_exeの解析結果を入力ディレクトリに<入力ファイル名>.chapter_exe<映像番号>.txtとして出力する\n"))
         + AMATSUKAZECLI_HELP_NICOASS_LINE
         + AMATSUKAZECLI_HELP_NICOJKASS_LINE
         + _T(
@@ -725,6 +726,10 @@ static void parseOneOption(int argc, const tchar* argv[], int& i, Config& conf, 
         conf.copyTrimAVS = true;
         return;
     }
+    if (key == _T("--output-chapter-exe")) {
+        conf.outputChapterExe = true;
+        return;
+    }
     if (key == _T("--nicoass")) {
 #if defined(_WIN32) || defined(_WIN64)
         conf.nicoConvAssPath = pathNormalize(getParam(argc, argv, i++));
@@ -997,6 +1002,7 @@ static std::unique_ptr<ConfigWrapper> parseArgs(AMTContext& ctx, int argc, const
     conf.whisperOption = _T("");
     conf.whisperParallel = false;
     conf.copyTrimAVS = false;
+    conf.outputChapterExe = false;
     conf.noLogoInCM = false;
 
     for (int i = 1; i < argc; i++) {
@@ -1244,6 +1250,9 @@ static int parseCommandLineForTest(int argc, const tchar* const* argv,
         add(_T("erase_logo"), join(setting->getEraseLogoPath()));
         add(_T("resume_dir"), setting->getResumeDir());
         add(_T("analysis_cache"), setting->getAnalysisCachePath());
+        addInt(_T("output_chapter_exe"), setting->isOutputChapterExeEnabled());
+        add(_T("chapter_exe_output0"), setting->getChapterExeOutputPath(0));
+        add(_T("chapter_exe_output1"), setting->getChapterExeOutputPath(1));
         *outputLength = text.size();
         if (output == nullptr || outputCapacity < text.size() + 1) return RESULT_BUFFER_TOO_SMALL;
         std::copy(text.begin(), text.end(), output);

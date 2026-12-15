@@ -80,10 +80,28 @@ public sealed class AnalysisReuseProfileTests
         Assert.Equal(keepTmp, args.Contains("--no-remove-tmp", StringComparison.Ordinal));
     }
 
-    private static string MakeArgs(ProcMode mode, bool noRemoveTmp, bool enabled, string resumeDir, string analysisCachePath)
+    [Theory]
+    [InlineData(ProcMode.Batch, false, false)]
+    [InlineData(ProcMode.Batch, true, true)]
+    [InlineData(ProcMode.CMCheck, false, false)]
+    [InlineData(ProcMode.CMCheck, true, true)]
+    public void chapter_exe結果出力設定は基本設定でCLIへ渡され既定は無効(ProcMode mode, bool outputChapterExe, bool expected)
+    {
+        var args = MakeArgs(mode, false, false, string.Empty, string.Empty, outputChapterExe);
+
+        Assert.Equal(expected, args.Contains("--output-chapter-exe", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void 新規基本設定ではchapter_exe結果出力は無効()
+    {
+        Assert.False(new Setting().OutputChapterExe);
+    }
+
+    private static string MakeArgs(ProcMode mode, bool noRemoveTmp, bool enabled, string resumeDir, string analysisCachePath, bool outputChapterExe = false)
     {
         var server = (EncodeServer)RuntimeHelpers.GetUninitializedObject(typeof(EncodeServer));
-        var setting = new Setting();
+        var setting = new Setting { OutputChapterExe = outputChapterExe };
         var appData = new EncodeServer.AppData { setting = setting };
         typeof(EncodeServer)
             .GetProperty("AppData_", BindingFlags.Instance | BindingFlags.NonPublic)!
