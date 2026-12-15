@@ -171,4 +171,53 @@ public sealed class QueueManagerTests
         Assert.Equal(error, ex.Message);
         Assert.Equal(3, fixture.Manager.Queue.Count);
     }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task カット調整後の再投入は録画と保存済みTrimを上書きしない(bool inputExists, bool trimExists)
+    {
+        var fixture = new RestQueueTestFixture();
+        var item = RestQueueTestFixture.Item(7, QueueState.Complete);
+        item.ServiceId = -1;
+        RestQueueTestFixture.SetField(fixture.Server, "profiles", new Dictionary<string, ProfileSetting>
+        {
+            [item.ProfileName] = new ProfileSetting { Name = item.ProfileName },
+        });
+        RestQueueTestFixture.SetProperty(fixture.Server, "AppData_", new EncodeServer.AppData
+        {
+            services = new ServiceSetting { ServiceMap = new Dictionary<int, ServiceSettingElement>() },
+        });
+
+        var root = Directory.CreateTempSubdirectory("amatsukaze-trim-requeue-");
+        try
+        {
+            item.SrcPath = Path.Combine(root.FullName, "sample.ts");
+            var movedPath = Path.Combine(root.CreateSubdirectory(ServerSupport.SUCCESS_DIR).FullName, "sample.ts");
+            File.WriteAllText(movedPath, "移動済みの録画");
+            File.WriteAllText(movedPath + ".trim.avs", "Trim(10,20)");
+            if (inputExists)
+            {
+                File.WriteAllText(item.SrcPath, "元の場所にある録画");
+            }
+            if (trimExists)
+            {
+                File.WriteAllText(item.SrcPath + ".trim.avs", "Trim(30,40)");
+            }
+            await fixture.Seed(item);
+
+            var requeued = await fixture.Manager.RequeueTrimItem(item.Id, item.ProfileName, 3, null, null, false);
+
+            Assert.Equal(item.SrcPath, requeued.SrcPath);
+            Assert.Equal(inputExists ? "元の場所にある録画" : "移動済みの録画", File.ReadAllText(requeued.SrcPath));
+            Assert.Equal(trimExists ? "Trim(30,40)" : "Trim(10,20)", File.ReadAllText(requeued.SrcPath + ".trim.avs"));
+            Assert.Equal(inputExists, File.Exists(movedPath));
+            Assert.Equal(trimExists, File.Exists(movedPath + ".trim.avs"));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
 }

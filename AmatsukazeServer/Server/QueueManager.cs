@@ -794,7 +794,7 @@ namespace Amatsukaze.Server
         }
 
         // バッチ処理後に succeeded / failed へ移動された入力ファイルを元の場所へ戻す
-        private void RestoreMovedInputFiles(QueueItem item, bool preserveExistingTrim)
+        private void RestoreMovedInputFiles(QueueItem item, bool preserveExistingInput)
         {
             if (!item.IsBatch || (item.State != QueueState.Failed && item.State != QueueState.Complete))
             {
@@ -813,19 +813,34 @@ namespace Amatsukaze.Server
 
             var dirPath = Path.GetDirectoryName(item.SrcPath);
             var movedDir = item.State == QueueState.Failed ? ServerSupport.FAIL_DIR : ServerSupport.SUCCESS_DIR;
-            var movedPath = Path.Combine(dirPath, movedDir, Path.GetFileName(item.SrcPath));
-            if (!File.Exists(movedPath))
+            var inputName = Path.GetFileName(item.SrcPath);
+            var movedPath = Path.Combine(dirPath, movedDir, inputName);
+            if ((preserveExistingInput && File.Exists(item.SrcPath)) || !File.Exists(movedPath))
             {
                 return;
             }
 
-            var trimPath = item.SrcPath + ".trim.avs";
+            var trimName = inputName + ".trim.avs";
+            var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             foreach (var moveItem in ServerSupport.GetMoveList(movedPath, dirPath, true))
             {
-                // カット調整で保存したTrim指定ファイルは、移動先にある古い内容で上書きしない
-                if (preserveExistingTrim && moveItem.DstPath == trimPath && File.Exists(trimPath))
+                if (preserveExistingInput)
                 {
-                    continue;
+                    var destinationName = Path.GetFileName(moveItem.DstPath);
+                    // 復元先を確認した後に録画やTrimが作られても上書きしない。
+                    if (string.Equals(destinationName, inputName, pathComparison))
+                    {
+                        File.Move(moveItem.SrcPath, moveItem.DstPath);
+                        continue;
+                    }
+                    if (string.Equals(destinationName, trimName, pathComparison))
+                    {
+                        if (!File.Exists(moveItem.DstPath))
+                        {
+                            File.Move(moveItem.SrcPath, moveItem.DstPath);
+                        }
+                        continue;
+                    }
                 }
                 ServerSupport.MoveFile(moveItem.SrcPath, moveItem.DstPath);
             }
@@ -869,7 +884,7 @@ namespace Amatsukaze.Server
                 {
                     try
                     {
-                        RestoreMovedInputFiles(sourceItem, true);
+                        RestoreMovedInputFiles(sourceItem, preserveExistingInput: true);
                     }
                     catch (Exception e)
                     {
@@ -1195,7 +1210,7 @@ namespace Amatsukaze.Server
 
                 try
                 {
-                    RestoreMovedInputFiles(target, false);
+                    RestoreMovedInputFiles(target, preserveExistingInput: false);
                 }
                 catch (Exception e)
                 {
