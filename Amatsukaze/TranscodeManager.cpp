@@ -1678,10 +1678,23 @@ static bool validateAnalysisCacheSettings(
     return true;
 }
 
+// 存在しない場合と、存在するが読めない場合を区別する。
+static bool analysisCacheFileExists(const tstring& path) {
+    const auto status = std::filesystem::symlink_status(std::filesystem::path(path));
+    if (status.type() == std::filesystem::file_type::not_found) {
+        return false;
+    }
+    if (!std::filesystem::is_regular_file(status)) {
+        THROW(FormatException, "解析キャッシュのパスが通常のファイルではありません");
+    }
+    return true;
+}
+
 static bool tryLoadAnalysisCache(
     AMTContext& ctx,
     const ConfigWrapper& setting,
     AnalysisCacheInfo& info,
+    bool& allowSave,
     StreamReformInfo& reformInfo,
     const int serviceId,
     const int64_t numTotalPackets,
@@ -1693,11 +1706,21 @@ static bool tryLoadAnalysisCache(
         return false;
     }
     try {
-        if (!File::exists(path)) {
+        if (!analysisCacheFileExists(path)) {
             ctx.infoF(_T("[解析キャッシュ再利用] ファイルがないため通常処理へ進みます: %s"), path.c_str());
             return false;
         }
         info = readAnalysisCacheManifest(path);
+    } catch (const Exception& e) {
+        allowSave = false;
+        ctx.warnF(_T("[解析キャッシュ再利用] 読み込みに失敗しました。通常処理を続け、キャッシュは保存しません: %s"), e.message());
+        return false;
+    } catch (const std::exception& e) {
+        allowSave = false;
+        ctx.warnF(_T("[解析キャッシュ再利用] 読み込みに失敗しました。通常処理を続け、キャッシュは保存しません: %s"), char_to_tstring(e.what()));
+        return false;
+    }
+    try {
         tstring reason;
         if (!rebaseAnalysisCacheLogoPaths(info, setting.getLogoPath(), reason)) {
             ctx.warnF(_T("[解析キャッシュ再利用] %s。通常処理へ戻ります"), reason.c_str());
@@ -1712,9 +1735,9 @@ static bool tryLoadAnalysisCache(
         ctx.infoF(_T("[解析キャッシュ再利用] 候補を読み込みました: %s"), path.c_str());
         return true;
     } catch (const Exception& e) {
-        ctx.warnF(_T("[解析キャッシュ再利用] 読み込みに失敗したため通常処理へ戻ります: %s"), e.message());
+        ctx.warnF(_T("[解析キャッシュ再利用] 照合に失敗したため通常処理へ戻ります: %s"), e.message());
     } catch (const std::exception& e) {
-        ctx.warnF(_T("[解析キャッシュ再利用] 読み込みに失敗したため通常処理へ戻ります: %s"), char_to_tstring(e.what()));
+        ctx.warnF(_T("[解析キャッシュ再利用] 照合に失敗したため通常処理へ戻ります: %s"), char_to_tstring(e.what()));
     }
     return false;
 }
@@ -1773,6 +1796,10 @@ static void saveAnalysisCacheSidecar(
             file.flush();
         }
         readAnalysisCacheManifest(writingPath);
+        // 解析中に保存先が作成・変更された場合も、読み取れる解析キャッシュだけを置き換える。
+        if (analysisCacheFileExists(path)) {
+            readAnalysisCacheManifest(path);
+        }
 #ifdef _WIN32
         if (!MoveFileEx(writingPath.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             THROWF(IOException, "解析キャッシュを置き換えられませんでした (error=%d)", (int)GetLastError());
@@ -3250,9 +3277,10 @@ void DoBadThing() {
     int mainFileIndex = reformInfo.getMainVideoFileIndex();
     std::vector<std::unique_ptr<CMAnalyze>> cmanalyze;
     AnalysisCacheInfo analysisCacheInfo;
+    bool allowSaveAnalysisCache = true;
     const bool analysisCacheReuseSupported = setting.getEraseLogoPath().empty();
     const bool isReusingAnalysisCache = !isReusingTmp && analysisCacheReuseSupported && tryLoadAnalysisCache(ctx, setting,
-        analysisCacheInfo, reformInfo, serviceId, numTotalPackets, numScramblePackets,
+        analysisCacheInfo, allowSaveAnalysisCache, reformInfo, serviceId, numTotalPackets, numScramblePackets,
         totalIntVideoSize, srcFileSize);
 
     // ロゴ・CM解析
@@ -3356,7 +3384,8 @@ void DoBadThing() {
     }
     const bool analysisCacheLogoCacheMiss = std::any_of(cmanalyze.begin(), cmanalyze.end(),
         [](const auto& analysis) { return analysis->didAnalysisCacheLogoCacheMiss(); });
-    if (!isReusingTmp && analysisCacheReuseSupported && (!isReusingAnalysisCache || analysisCacheLogoCacheMiss)) {
+    if (!isReusingTmp && analysisCacheReuseSupported && allowSaveAnalysisCache
+        && (!isReusingAnalysisCache || analysisCacheLogoCacheMiss)) {
         saveAnalysisCacheSidecar(ctx, setting, reformInfo, cmanalyze,
             serviceId, numTotalPackets, numScramblePackets, totalIntVideoSize, srcFileSize,
             noDrcsMapCount, captionsParsed);
