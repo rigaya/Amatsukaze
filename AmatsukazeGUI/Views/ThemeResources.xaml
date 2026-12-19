@@ -21,6 +21,8 @@
 
     <!-- Queue 状態色（背景/前景）: 初期値は Standard 想定 -->
     <SolidColorBrush x:Key="AMT.StateCompleteBackgroundBrush" Color="#A0FFFF"/>
+    <SolidColorBrush x:Key="AMT.StateCheckCompleteBackgroundBrush" Color="#D5E8FF"/>
+    <SolidColorBrush x:Key="AMT.StateCmAnalysisCompleteBackgroundBrush" Color="#C8C3FF"/>
     <SolidColorBrush x:Key="AMT.StateCompleteForegroundBrush" Color="#000000"/>
 
     <SolidColorBrush x:Key="AMT.StateEncodingBackgroundBrush" Color="Green"/>

@@ -1415,6 +1415,10 @@ namespace Amatsukaze.Models
             rd["AMT.SplitterBrush"] = new SolidColorBrush(splitter);
             rd["AMT.SplitterHoverBrush"] = new SolidColorBrush(splitterHover);
 
+            // チェック・解析の完了色は標準とライトで共通。文字色は通常の完了と同じ。
+            rd["AMT.StateCheckCompleteBackgroundBrush"] = new SolidColorBrush(isDark ? Color.FromRgb(0x35, 0x5E, 0x83) : Color.FromRgb(0xD5, 0xE8, 0xFF));
+            rd["AMT.StateCmAnalysisCompleteBackgroundBrush"] = new SolidColorBrush(isDark ? Color.FromRgb(0x51, 0x48, 0x81) : Color.FromRgb(0xC8, 0xC3, 0xFF));
+
             // Queue 状態色
             if (isStandard)
             {

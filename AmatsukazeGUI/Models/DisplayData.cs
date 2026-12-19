@@ -206,6 +206,9 @@ namespace Amatsukaze.Models
         #endregion
 
         public bool IsComplete { get { return Model.State == QueueState.Complete; } }
+        // 通常とテストはエンコード完了の色を維持し、チェック・解析のみの完了を区別する。
+        public bool IsCheckComplete => IsComplete && (Model.Mode is ProcMode.DrcsCheck or ProcMode.FilterAdjust);
+        public bool IsCmAnalysisComplete => IsComplete && Model.Mode.HasCmAnalysis();
         private bool IsBatchMode => Model.Mode is ProcMode.Batch or ProcMode.AutoBatch;
         public bool CanOpenTrimAdjust => Model != null && IsComplete && (IsBatchMode || Model.Mode.HasCmAnalysis());
         public bool CanOpenFilterAdjust => Model != null && IsComplete && (IsBatchMode || Model.Mode.IsAnalysisOnly());

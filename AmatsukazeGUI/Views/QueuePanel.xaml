@@ -921,6 +921,13 @@
                                 <Setter Property="Background" Value="{DynamicResource AMT.StateCompleteBackgroundBrush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource AMT.StateCompleteForegroundBrush}"/>
                             </DataTrigger>
+                            <!-- 完了時の背景色だけを処理内容に応じて上書きする -->
+                            <DataTrigger Binding="{Binding IsCheckComplete}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource AMT.StateCheckCompleteBackgroundBrush}"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsCmAnalysisComplete}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource AMT.StateCmAnalysisCompleteBackgroundBrush}"/>
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsEncoding}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource AMT.StateEncodingBackgroundBrush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource AMT.StateEncodingForegroundBrush}"/>
