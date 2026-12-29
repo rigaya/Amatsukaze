@@ -49,7 +49,7 @@ namespace Amatsukaze.Server.Update
             new[] { "AmatsukazeServer.sh" }, StringComparer.Ordinal);
         private static readonly HashSet<string> WindowsRootFiles = new HashSet<string>(
             new[] { "Amatsukaze.bat", "AmatsukazeClient.bat", "AmatsukazeServer.bat",
-                "AmatsukazeServerCLI.bat", "Readme.txt" }, StringComparer.OrdinalIgnoreCase);
+                "AmatsukazeServerCLI.bat", "AmatsukazeZLUDA.bat", "Readme.txt" }, StringComparer.OrdinalIgnoreCase);
 
         internal static IReadOnlyCollection<string> GetRootFiles(UpdateOSKind os) =>
             os == UpdateOSKind.Windows ? WindowsRootFiles : LinuxRootFiles;

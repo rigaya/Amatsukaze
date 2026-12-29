@@ -41,6 +41,7 @@ public sealed class SelfUpdatePreparationTests
             "AmatsukazeClient.bat",
             "AmatsukazeServer.bat",
             "AmatsukazeServerCLI.bat",
+            "AmatsukazeZLUDA.bat",
             "Readme.txt",
         }, SelfUpdatePolicy.GetRootFiles(UpdateOSKind.Windows).OrderBy(item => item,
             StringComparer.OrdinalIgnoreCase));
