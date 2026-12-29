@@ -216,6 +216,46 @@ public sealed class RestApiConfigurationTests
         Assert.Same(before, f.Data.setting);
     }
 
+    [Theory]
+    [InlineData(false, false, "None")]
+    [InlineData(false, true, "None")]
+    [InlineData(true, false, "None,Suspend,Hibernate,ExitApplication")]
+    [InlineData(true, true, "None,Suspend,Hibernate,Shutdown,ExitApplication")]
+    public void プログラム終了はWindowsでシャットダウン許可に関係なく選択できる(bool windows, bool shutdown, string expected)
+    {
+        Assert.Equal(expected, string.Join(",", FinishActionOptions.Get(windows, shutdown).Select(x => x.Key)));
+        Assert.Equal(3, (int)FinishAction.Shutdown);
+    }
+
+    [Fact]
+    public void プログラム終了は指定した終了処理を一度だけ呼ぶ()
+    {
+        int calls = 0;
+        _ = new FinishActionRunner(FinishAction.ExitApplication, 0, false, new(), () => calls++);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public async Task プログラム終了はWindowsサーバーでのみ設定できる()
+    {
+        await using var f = new RestFileSystemFixture();
+        var response = await f.Api.Send("PUT", "/api/finish-setting",
+            body: Json(new FinishSetting { Action = FinishAction.ExitApplication, Seconds = 45 }));
+        var snapshot = f.Api.Queue.Store.GetSystemSnapshot();
+        if (OperatingSystem.IsWindows())
+        {
+            RequestId(response);
+            Assert.Contains(snapshot.FinishActionOptions, x => x.Value == "ExitApplication" && x.Label == "プログラム終了");
+            Assert.Equal(FinishAction.ExitApplication, snapshot.FinishSetting.Action);
+        }
+        else
+        {
+            Assert.Equal(400, response.Status);
+            Assert.DoesNotContain(snapshot.FinishActionOptions, x => x.Value == "ExitApplication");
+            Assert.Equal(FinishAction.None, snapshot.FinishSetting.Action);
+        }
+    }
+
     [Fact]
     public async Task スクリプトと完了設定は独立して更新される()
     {

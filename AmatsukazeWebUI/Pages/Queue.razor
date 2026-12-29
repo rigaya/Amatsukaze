@@ -189,7 +189,7 @@
     <label class="queue-header-group">
         <span>処理後</span>
         <span class="queue-header-group-body">
-            <select class="form-select queue-finish-select" style="width: 156px;"
+            <select title="プログラム終了はサーバー側のAmatsukazeを終了します。" class="form-select queue-finish-select" style="width: 156px;"
                     value="@_finishAction"
                     disabled="@(_systemLoading || _finishBusy || _system?.FinishSetting == null)"
                     @onchange="OnFinishActionChanged">

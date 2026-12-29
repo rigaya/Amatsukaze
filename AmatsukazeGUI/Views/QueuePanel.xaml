@@ -500,7 +500,9 @@
                 <TextBlock Height="16" Text="エンコード後"/>
                 <ComboBox IsReadOnly="True" Width="135" Height="22"
                     ItemsSource="{Binding Model.FinishActionList}"
-                    SelectedIndex="{Binding Model.FinishSetting.Action, Mode=TwoWay}"/>
+                    DisplayMemberPath="Value" SelectedValuePath="Key"
+                    ToolTip="接続先のサーバーで実行します。プログラム終了はサーバー側のAmatsukazeを終了します。"
+                    SelectedValue="{Binding Model.FinishSetting.Action, Mode=TwoWay}"/>
             </DockPanel>
             <Separator DockPanel.Dock="Right" Style="{StaticResource {x:Static ToolBar.SeparatorStyleKey}}"/>
             <Grid>

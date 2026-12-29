@@ -1648,7 +1648,7 @@ namespace Amatsukaze.Server.Rest
             app.MapPut("/api/finish-setting", async (HttpRequest request) =>
             {
                 var data = await request.ReadFromJsonAsync<FinishSetting>();
-                if (data == null)
+                if (data == null || (data.Action == FinishAction.ExitApplication && !Util.IsServerWindows()))
                 {
                     return Results.BadRequest();
                 }

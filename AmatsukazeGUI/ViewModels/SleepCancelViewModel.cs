@@ -112,6 +112,8 @@ namespace Amatsukaze.ViewModels
                         return "休止状態";
                     case Server.FinishAction.Shutdown:
                         return "シャットダウン";
+                    case Server.FinishAction.ExitApplication:
+                        return "プログラム終了";
                 }
                 return "???";
             }

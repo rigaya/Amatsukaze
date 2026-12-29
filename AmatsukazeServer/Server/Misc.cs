@@ -1799,7 +1799,7 @@ namespace Amatsukaze.Server
 
         public bool Canceled;
 
-        public FinishActionRunner(FinishAction action, int seconds, bool noActionExe, List<String> noActionExeList)
+        public FinishActionRunner(FinishAction action, int seconds, bool noActionExe, List<String> noActionExeList, Action exitApplication)
         {
             if(action == FinishAction.None)
             {
@@ -1809,7 +1809,7 @@ namespace Amatsukaze.Server
             Seconds = seconds;
             NoActionExe = noActionExe;
             NoActionExeList = noActionExeList;
-            Thread = Run();
+            Thread = Run(exitApplication);
         }
 
         public static bool CheckNoActionExeExists(List<String> noActionExeList)
@@ -1834,7 +1834,7 @@ namespace Amatsukaze.Server
             return false;
         }
 
-        private async Task Run()
+        private async Task Run(Action exitApplication)
         {
             await Task.Delay(Seconds * 1000);
 
@@ -1845,7 +1845,11 @@ namespace Amatsukaze.Server
                 if (CheckNoActionExeExists(NoActionExeList)) return;
             }
 
-            if(Action == FinishAction.Shutdown)
+            if (Action == FinishAction.ExitApplication)
+            {
+                exitApplication();
+            }
+            else if(Action == FinishAction.Shutdown)
             {
                 Lib.SystemUtility.AdjustToken();
                 Lib.SystemUtility.ExitWindowsExNative(Lib.ExitWindows.EWX_POWEROFF, 0);

@@ -656,8 +656,7 @@ namespace Amatsukaze.Models
                 _Setting.PropertyChanged += SettingChanged;
                 RaisePropertyChanged("CurrentClusters");
                 RaisePropertyChanged();
-                FinishActionList = _Setting.Model.EnableShutdownAction 
-                    ? FinishActionListWithShutdown : FinishActionListNoShutdown;
+                RaisePropertyChanged(nameof(FinishActionList));
             }
         }
 
@@ -801,22 +800,8 @@ namespace Amatsukaze.Models
         }
         #endregion
 
-        #region FinishActionList変更通知プロパティ
-        private static string[] FinishActionListNone { get { return new string[] { "何もしない" }; } }
-        private static string[] FinishActionListNoShutdown { get { return new string[] { "何もしない", "スリープ", "休止状態" }; } }
-        private static string[] FinishActionListWithShutdown { get { return new string[] { "何もしない", "スリープ", "休止状態", "シャットダウン" }; } }
-        private string[] _FinishActionList;
-
-        public string[] FinishActionList {
-            get { return (IsServerLinux) ? FinishActionListNone : _FinishActionList; }
-            set { 
-                if (_FinishActionList == value)
-                    return;
-                _FinishActionList = value;
-                RaisePropertyChanged();
-            }
-        }
-        #endregion
+        public IEnumerable<KeyValuePair<FinishAction, string>> FinishActionList =>
+            FinishActionOptions.Get(IsServerWindows, Setting?.Model.EnableShutdownAction ?? false);
 
         public SimpleDisplayConsole AddQueueConsole { get; private set; }
 
@@ -1238,6 +1223,7 @@ namespace Amatsukaze.Models
 
         public void Finish()
         {
+            if (DispatchIfRequired(Finish)) return;
             FinishRequested?.Invoke();
         }
 

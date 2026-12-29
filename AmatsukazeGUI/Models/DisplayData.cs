@@ -4922,12 +4922,12 @@ namespace Amatsukaze.Models
         public FinishSetting Data { get; set; }
 
         #region Action変更通知プロパティ
-        public int Action {
-            get { return (int)Data.Action; }
+        public FinishAction Action {
+            get { return Data.Action; }
             set {
-                if (Data.Action == (FinishAction)value)
+                if (Data.Action == value)
                     return;
-                Data.Action = (FinishAction)value;
+                Data.Action = value;
                 RaisePropertyChanged();
                 Model.SendFinishSetting();
             }

@@ -493,7 +493,15 @@ namespace Amatsukaze.Server
                         // 2重に走るのは回避する
                         await CancelSleep();
                         finishActionRunner = new FinishActionRunner(
-                            AppData_.finishSetting.Action, AppData_.finishSetting.Seconds, AppData_.setting.NoActionExe, AppData_.setting.NoActionExeList);
+                            AppData_.finishSetting.Action, AppData_.finishSetting.Seconds, AppData_.setting.NoActionExe, AppData_.setting.NoActionExeList,
+                            () =>
+                            {
+                                if (disposedValue || NowEncoding || !Util.IsServerWindows()) return;
+                                Util.AddLog("エンコード後の設定に従ってAmatsukazeを終了します。", null);
+                                // 単体起動時は内蔵GUIだけに通知し、外部クライアントは終了させない。
+                                if (client != null) client.Finish();
+                                else finishRequested?.Invoke();
+                            });
                         SleepCancel = new FinishSetting()
                         {
                             Action = AppData_.finishSetting.Action,
@@ -1672,6 +1680,10 @@ namespace Amatsukaze.Server
             if(AppData_.finishSetting == null)
             {
                 AppData_.finishSetting = new FinishSetting();
+            }
+            if (!Util.IsServerWindows() && AppData_.finishSetting.Action == FinishAction.ExitApplication)
+            {
+                AppData_.finishSetting.Action = FinishAction.None;
             }
             if(AppData_.finishSetting.Seconds <= 0)
             {
@@ -3999,6 +4011,10 @@ namespace Amatsukaze.Server
                 }
                 else if(data.FinishSetting != null)
                 {
+                    if (data.FinishSetting.Action == FinishAction.ExitApplication && !Util.IsServerWindows())
+                    {
+                        return NotifyError("プログラム終了はWindowsサーバーでのみ使用できます。", false);
+                    }
                     AppData_.finishSetting = data.FinishSetting;
                     settingUpdated = true;
                     return Client.OnCommonData(new CommonData() {

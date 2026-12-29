@@ -100,7 +100,22 @@ namespace Amatsukaze.Server
 
     public enum FinishAction
     {
-        None, Suspend, Hibernate, Shutdown
+        None, Suspend, Hibernate, Shutdown, ExitApplication
+    }
+
+    public static class FinishActionOptions
+    {
+        // GUIとWebUIで同じ選択肢を使う。シャットダウンの表示有無で動作の値は変えない。
+        public static IEnumerable<KeyValuePair<FinishAction, string>> Get(bool isWindows, bool enableShutdown)
+        {
+            yield return new(FinishAction.None, "何もしない");
+            if (!isWindows) yield break;
+
+            yield return new(FinishAction.Suspend, "スリープ");
+            yield return new(FinishAction.Hibernate, "休止状態");
+            if (enableShutdown) yield return new(FinishAction.Shutdown, "シャットダウン");
+            yield return new(FinishAction.ExitApplication, "プログラム終了");
+        }
     }
 
     // サーバに要求する情報の識別フラグ

@@ -314,7 +314,7 @@ namespace Amatsukaze.Server.Rest
                     ServerInfo = compactServerInfo,
                     State = state != null ? ServerSupport.DeepCopy(state) : null,
                     FinishSetting = finishSetting != null ? ServerSupport.DeepCopy(finishSetting) : null,
-                    FinishActionOptions = BuildFinishActionOptions(setting, serverInfo),
+                    FinishActionOptions = BuildFinishActionOptions(setting),
                     StatusSummary = BuildStatusSummary(),
                     Disks = null
                 };
@@ -351,28 +351,11 @@ namespace Amatsukaze.Server.Rest
             }).ToList();
         }
 
-        private static List<FinishActionOptionView> BuildFinishActionOptions(Setting currentSetting, ServerInfo currentServerInfo)
+        private static List<FinishActionOptionView> BuildFinishActionOptions(Setting currentSetting)
         {
-            var isLinux = Util.IsServerLinux();
-            var enableShutdown = currentSetting?.EnableShutdownAction ?? false;
-
-            var options = new List<FinishActionOptionView>
-            {
-                new FinishActionOptionView { Value = "None", Label = "何もしない" }
-            };
-
-            if (isLinux)
-            {
-                return options;
-            }
-
-            options.Add(new FinishActionOptionView { Value = "Suspend", Label = "スリープ" });
-            options.Add(new FinishActionOptionView { Value = "Hibernate", Label = "休止状態" });
-            if (enableShutdown)
-            {
-                options.Add(new FinishActionOptionView { Value = "Shutdown", Label = "シャットダウン" });
-            }
-            return options;
+            return FinishActionOptions.Get(Util.IsServerWindows(), currentSetting?.EnableShutdownAction ?? false)
+                .Select(option => new FinishActionOptionView { Value = option.Key.ToString(), Label = option.Value })
+                .ToList();
         }
 
         public UiStateView GetUiStateView()
