@@ -215,6 +215,8 @@ jobs:
           if exist package\exe_files\ScriptCommandWrapper.exe del /q package\exe_files\ScriptCommandWrapper.exe
 
           rem defaults
+          copy /y scripts\AmatsukazeZLUDA.bat package\ || exit /b 1
+          copy /y scripts\SetupZLUDA.ps1 package\exe_files\ || exit /b 1
           if exist defaults\avs robocopy defaults\avs package\avs /E /NFL /NDL /NJH /NJS
           if exist defaults\bat_win robocopy defaults\bat_win package\bat /E /NFL /NDL /NJH /NJS
           if exist defaults\profile robocopy defaults\profile package\profile /E /NFL /NDL /NJH /NJS
