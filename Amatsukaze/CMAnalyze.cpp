@@ -425,6 +425,7 @@ tstring CMAnalyze::makeAVSFile(int videoFileIndex, const VideoFormat& inputForma
     sb.append("Prefetch(1)\n");
     // chapter_exeは8bitしか受け付けない
     if (inputFormat.format != VS_MPEG2 && forChapterExe) {
+        sb.append("ConvertBits(8)\n");
         sb.append("ConvertToYV12()\n");
         if (inputFormat.width > 1920 && inputFormat.height > 1080) {
             sb.append("BilinearResize(1920, 1080)\n");
