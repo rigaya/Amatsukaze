@@ -1,7 +1,7 @@
 ﻿# Windows PowerShell 5.1用。配布済みの環境ではネットワークに接続しない。
 $ErrorActionPreference = 'Stop'
 $root = Join-Path (Split-Path -Parent $PSScriptRoot) 'zluda'
-$rocm = Join-Path $root 'rocm'
+$rocmBin = Join-Path $root 'rocm\bin'
 $amd = 'https://stable.repo.amd.com/rocm/whl-next'
 $version = '10.2.0'
 
@@ -60,8 +60,8 @@ Install-ZludaComponent 'https://github.com/vosen/ZLUDA/releases/download/v7-prev
     'AC2AB1B6797482C57502900665A07DE8DBE68D50FC077533D6DF2322ECE11149' $root `
     @('zluda.exe', 'nvcuda.dll', 'zluda_redirect.dll', 'zluda64_server.exe', 'ptxas.exe')
 Install-ZludaComponent "$amd/rocm-sdk-core/rocm_sdk_core-$version-py3-none-win_amd64.whl" `
-    '29BEE175603F9FEE6824027ADF227A994BE77E34D398F1700A817CBD17AA722F' $rocm `
-    @('hiprtc0717.dll', 'hiprtc-builtins0717.dll') '_rocm_sdk_core'
+    '29BEE175603F9FEE6824027ADF227A994BE77E34D398F1700A817CBD17AA722F' $rocmBin `
+    @('amdhip64_7.dll', 'amd_comgr.dll', 'rocm_kpack.dll', 'hiprtc0717.dll', 'hiprtc-builtins0717.dll') '_rocm_sdk_core'
 Install-ZludaComponent "$amd/rocm-sdk-libraries/rocm_sdk_libraries-$version-py3-none-win_amd64.whl" `
-    '68371E193500750F3B6B5F441097457C15204DC6EDCCD6DC808E8AA40C9D0CA6' $rocm `
+    '68371E193500750F3B6B5F441097457C15204DC6EDCCD6DC808E8AA40C9D0CA6' $rocmBin `
     @('hipfft.dll', 'libhipblaslt.dll', 'libtensilelite-host.dll', 'origami.dll', 'rocblas.dll', 'rocfft.dll', 'rocrand.dll', 'rocsparse.dll') '_rocm_sdk_libraries'
