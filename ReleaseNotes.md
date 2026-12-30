@@ -5,6 +5,7 @@
 - Windows版でZLUDAを使ったAMD GPUでのCUDAフィルタの実行に対応。
   Windows版にZLUDAの自動セットアップと起動用バッチ(AmatsukazeZLUDA.bat)を追加。
 - 10bit映像のチャプター解析時に、映像を8bitに変換してからchapter_exeに渡すように修正。
+- Windows版のエンコード後の動作に「プログラム終了」を追加。
 - AviSynthCUDAFiltersを0.7.6に更新。
 - Windows版に同梱のMSVCランタイムを更新。
 - 同梱の実行ファイルを更新。
