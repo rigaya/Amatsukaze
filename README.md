@@ -1042,7 +1042,9 @@ AviSynthのクリップにはサンプルアスペクト比を保持する機能
 
 ### ZLUDAを使う
 
-KFMなどのCUDA対応フィルタの実行には通常NVIDIA GPUが必要ですが、Radeon RX 7000系以降のAMD GPUではZLUDAを使用することで、これらフィルタを動かせる場合があります。
+KFMなどのCUDA対応フィルタの実行には通常NVIDIA GPUが必要ですが、Radeon RX 7000系以降のAMD GPUではZLUDAを使用することで、これらフィルタをGPUで動作可能です。
+
+ZLUDAを使用する場合は、`AmatsukazeZLUDA.bat`で起動してください。初回のみ必要なZLUDA関連のモジュールが自動でダウンロードされます。
 
 詳細は [ZLUDAを使う](./doc/ZLUDASetup.md)を確認してください。
 
