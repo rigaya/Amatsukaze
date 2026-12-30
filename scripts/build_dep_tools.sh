@@ -400,8 +400,8 @@ for name in avisynth avisynthcudafilters x264 x265 svt_av1 x262 tsreplace; do
     if [[ "$assets_only" != true && "$name" != avisynth ]]; then continue; fi
     want "$name" || continue
     case "$name" in
-        avisynth) url=https://github.com/rigaya/AviSynthCUDAFilters/releases/download/0.7.5/avisynth_3.7.5-1_amd64_linux.tar.xz ;;
-        avisynthcudafilters) url=https://github.com/rigaya/AviSynthCUDAFilters/releases/download/0.7.5/avisynthcudafilters_0.7.5-1_amd64_linux.tar.xz ;;
+        avisynth) url=https://github.com/rigaya/AviSynthCUDAFilters/releases/download/0.7.6/avisynth_3.7.5-1_amd64_linux.tar.xz ;;
+        avisynthcudafilters) url=https://github.com/rigaya/AviSynthCUDAFilters/releases/download/0.7.6/avisynthcudafilters_0.7.6-1_amd64_linux.tar.xz ;;
         x264) url=https://github.com/rigaya/AutoBuildForAviUtlPlugins/releases/download/auto-build-20260919-084954/x264_3223_amd64_linux.tar.xz ;;
         x265) url=https://github.com/rigaya/AutoBuildForAviUtlPlugins/releases/download/auto-build-20260919-084954/x265_4.3%2B45_amd64_linux.tar.xz ;;
         svt_av1) url=https://github.com/rigaya/AutoBuildForAviUtlPlugins/releases/download/auto-build-20260919-084954/SvtAv1EncApp_4.2.0-146_amd64_linux_clang.tar.xz ;;

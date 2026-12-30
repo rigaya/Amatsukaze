@@ -53,13 +53,13 @@ BasePkgを更新するときは`build_basepkg.yml`でビルド・検証した成
 
 [こちら](https://github.com/rigaya/AviSynthCUDAFilters/releases)から最新版のdebパッケージをダウンロードします。なお、自ビルドする場合は[こちら](https://github.com/rigaya/AviSynthCUDAFilters/blob/master/README_LINUX.md)を参考にしてください。
 
-CUDAを使用する場合、CUDAを有効にしてビルドした下記AviSynth+をインストールする必要があります。以下は0.7.5リリースのファイル名です。
+CUDAを使用する場合、CUDAを有効にしてビルドした下記AviSynth+をインストールする必要があります。以下は0.7.6リリースのファイル名です。
 - avisynth_3.7.5-1_amd64_linux.deb
-- avisynthcudafilters_0.7.5-1_amd64_linux.deb
+- avisynthcudafilters_0.7.6-1_amd64_linux.deb
 
 ```bash
 sudo apt install -y ./avisynth_3.7.5-1_amd64_linux.deb
-sudo apt install -y ./avisynthcudafilters_0.7.5-1_amd64_linux.deb
+sudo apt install -y ./avisynthcudafilters_0.7.6-1_amd64_linux.deb
 ```
 
 <details>
